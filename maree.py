@@ -20,12 +20,13 @@ utc="-3"
 seuil="2" # seuil à 2 m pour la marée
 number_of_days=10
 screenshot_path="chart2"
+debug_ocr=False
 
 
 
 
-def ocr(image,current_date):
-    image = cv2.imread(image)
+def ocr(image_path,current_date):
+    image = cv2.imread(image_path)
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     lower = np.array([0, 0, 0])
     upper = np.array([179, 255, 59])
@@ -51,6 +52,7 @@ def ocr(image,current_date):
 # Then rectangular part is cropped and passed on
 # to pytesseract for extracting text from it
 # Extracted text is then written into the text file
+    index=0
     for cnt in contours:
         x, y, w, h = cv2.boundingRect(cnt)
      
@@ -58,9 +60,13 @@ def ocr(image,current_date):
         cropped = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
         cropped = cv2.bitwise_not(cropped)
         ret, cropped = cv2.threshold(cropped, 150, 255, cv2.THRESH_BINARY)
+        if debug_ocr:
+            cv2.imwrite(f'{image_path}-{index}.png', cropped)
+            print(f'{image_path}-{index}.png')
+        index=index+1
      
     # Apply OCR on the cropped image
-        text = pytesseract.image_to_string(cropped,config='--psm 6 --oem 1 -c tessedit_char_whitelist="0123456789m:- ."')
+        text = pytesseract.image_to_string(cropped,config='--psm 13 --oem 1 -c tessedit_char_whitelist="0123456789m:- ."')
         result = re.search(r".*([012]\d:[012345]\d).*", text)
         if result:
             liste_date_maree.append({"type": "seuil","date": datetime.strptime(f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M") })           
@@ -108,6 +114,24 @@ for i in range(0,number_of_days):
 driver.quit()
 
 sorted_liste_date_maree = sorted(liste_date_maree, key=lambda x: x["date"])
-print(sorted_liste_date_maree)
-for element in sorted_liste_date_maree:
-    print(f"{element['type']} - {element['date']}")
+seuil_courant=""
+
+
+for i in range(len(sorted_liste_date_maree)):
+    # Élément actuel
+    current = sorted_liste_date_maree[i]
+    
+    # Élément précédent
+    if i == 0:
+        previous = sorted_liste_date_maree[0]  # Reste au début de la liste
+    else:
+        previous = sorted_liste_date_maree[i - 1]
+    
+    # Élément suivant
+    if i == len(sorted_liste_date_maree) - 1:
+        next = sorted_liste_date_maree[-1]  # Reste à la fin de la liste
+    else:
+        next = sorted_liste_date_maree[i + 1]
+    
+    if current["type"] == "HW":
+        print(f"Debut: {previous['date']}, Marée Haute: {current['date']}, Fin: {next['date']}")
