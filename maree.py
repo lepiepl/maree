@@ -75,7 +75,7 @@ def screenshot(new_date):
     d1 = new_date.strftime("%Y-%m-%d")
     print(f"{d1}")
 
-    driver.implicitly_wait(40)
+    
     driver.get(f'{url_shom}/{harbor_name}/hlt/0?date={d1}&utc={utc}')
 
     elements = driver.find_elements(By.CLASS_NAME, "radio-inline")
@@ -107,6 +107,7 @@ options.add_argument("--headless")
 liste_date_maree=[]
 
 driver = webdriver.Firefox(options=options,service=FirefoxService(GeckoDriverManager().install())) 
+driver.implicitly_wait(3)
 new_date=today
 for i in range(0,number_of_days):
     screenshot(new_date) 
@@ -133,5 +134,5 @@ for i in range(len(sorted_liste_date_maree)):
     else:
         next = sorted_liste_date_maree[i + 1]
     
-    if current["type"] == "HW":
+    if current["type"] == "HW" and ( next['date'].hour > 6 and previous['date'].hour < 19 ) :
         print(f"Debut: {previous['date']}, Marée Haute: {current['date']}, Fin: {next['date']}")
