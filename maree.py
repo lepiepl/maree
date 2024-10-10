@@ -1,5 +1,6 @@
    
-import datetime
+import pprint
+import zoneinfo
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -12,6 +13,7 @@ import re
 import pytesseract
 import cv2
 import numpy as np
+import ephem
 
 
 url_shom="https://maree.shom.fr/harbor"
@@ -21,9 +23,10 @@ seuil="2" # seuil à 2 m pour la marée
 number_of_days=10
 screenshot_path="chart2"
 debug_ocr=False
-
-
-
+# Exemple d'utilisation pour Kourou :
+longitude_kourou = '-52.78'
+latitude_kourou = '5.22'
+fuseau_kourou='America/Buenos_Aires'
 
 def ocr(image_path,current_date):
     image = cv2.imread(image_path)
@@ -40,7 +43,7 @@ def ocr(image_path,current_date):
     rect_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 1))
  
 # Applying dilation on the threshold image
-    dilation = cv2.dilate(mask, rect_kernel, iterations = 5)
+    dilation = cv2.dilate(mask, rect_kernel, iterations = 10)
  
 # Finding contours
     contours, hierarchy = cv2.findContours(dilation, cv2.RETR_EXTERNAL,
@@ -66,15 +69,57 @@ def ocr(image_path,current_date):
         index=index+1
      
     # Apply OCR on the cropped image
-        text = pytesseract.image_to_string(cropped,config='--psm 13 --oem 1 -c tessedit_char_whitelist="0123456789m:- ."')
+        text = pytesseract.image_to_string(cropped,config='--psm 12 --oem 1 -c tessedit_char_whitelist="IlO0123456789m:- ."')
         result = re.search(r".*([012]\d:[012345]\d).*", text)
         if result:
-            liste_date_maree.append({"type": "seuil","date": datetime.strptime(f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M") })           
-            
+            current_aware_date=datetime.strptime(f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
+            liste_date_maree.append({"type": "seuil","date": current_aware_date })
+        else:
+            print("error during ocr")
+            exit(1)
+
+
+def heures_lever_coucher_locale(longitude, latitude, date, fuseau_horaire='UTC-3'):
+    """Calcule les heures de lever et de coucher du soleil pour un lieu et une date donnés en heure locale.
+
+    Args:
+        longitude (str): Longitude du lieu.
+        latitude (str): Latitude du lieu.
+        date (datetime.date): Date pour laquelle effectuer le calcul.
+        fuseau_horaire (str, optionnel): Fuseau horaire sous forme de chaîne (par exemple, 'UTC-3').
+
+    Returns:
+        tuple: Un tuple contenant l'heure de lever et l'heure de coucher du soleil en heure locale, ou None en cas d'erreur.
+    """
+
+    # Créer un observateur
+    observateur = ephem.Observer()
+    observateur.lon = longitude
+    observateur.lat = latitude
+
+    # Créer un objet représentant le Soleil
+    soleil = ephem.Sun()
+
+    try:
+        observateur.date = date
+        lever_utc = observateur.next_rising(soleil)
+        coucher_utc = observateur.next_setting(soleil)
+
+        # Convertir en heure locale
+        fuseau = zoneinfo.ZoneInfo(fuseau_horaire)
+        lever_local = lever_utc.datetime().replace(tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
+        coucher_local = coucher_utc.datetime().replace(tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
+     
+        return lever_local, coucher_local
+    except (ephem.NeverRisingError, ephem.NeverSettingError) as e:
+        print(e)
+        return None
+
+
+
+
 def screenshot(new_date):
     d1 = new_date.strftime("%Y-%m-%d")
-    print(f"{d1}")
-
     
     driver.get(f'{url_shom}/{harbor_name}/hlt/0?date={d1}&utc={utc}')
 
@@ -90,15 +135,35 @@ def screenshot(new_date):
     elements = driver.find_elements(By.ID, "chart-canvas")
     for element in elements:
         element.screenshot(f"{screenshot_path}/chart-{d1}.png")
-        ocr(f"{screenshot_path}/chart-{d1}.png",d1)
-
+        
     elements = driver.find_elements(By.CLASS_NAME, "slick-current")
     for element in elements:
         rows=element.find_elements(By.TAG_NAME,"tr")
         for row in rows:
             result = re.search(r"(LW|HW) (\d\d:\d\d) (\d.\d\d) ---", row.text)
             if result:
-                liste_date_maree.append({"type": result.group(1),"date": datetime.strptime(f'{d1} {result.group(2)}', "%Y-%m-%d %H:%M") })
+                current_aware_date=datetime.strptime(f'{d1} {result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
+                liste_date_maree.append({"type": result.group(1),"date": current_aware_date })
+
+def intersection(interval1, interval2):
+  """Calcule l'intersection de deux intervalles de date.
+
+  Args:
+    interval1: Un tuple de deux objets datetime représentant le début et la fin du premier intervalle.
+    interval2: Un tuple de deux objets datetime représentant le début et la fin du deuxième intervalle.
+
+  Returns:
+    Un tuple représentant l'intersection des deux intervalles, ou None s'il n'y en a pas.
+  """
+
+  debut_intersection = max(interval1[0], interval2[0])
+  fin_intersection = min(interval1[1], interval2[1])
+
+  if debut_intersection <= fin_intersection:
+    return debut_intersection, fin_intersection
+  else:
+    return None
+
 
 today = date.today()
 options = Options()
@@ -110,14 +175,17 @@ driver = webdriver.Firefox(options=options,service=FirefoxService(GeckoDriverMan
 driver.implicitly_wait(3)
 new_date=today
 for i in range(0,number_of_days):
+    d1 = new_date.strftime("%Y-%m-%d")
+    print(f"{d1}")
     screenshot(new_date) 
+    ocr(f"{screenshot_path}/chart-{d1}.png",d1)
     new_date = new_date + timedelta(days=1)
 driver.quit()
 
 sorted_liste_date_maree = sorted(liste_date_maree, key=lambda x: x["date"])
 seuil_courant=""
 
-
+liste_finale={}
 for i in range(len(sorted_liste_date_maree)):
     # Élément actuel
     current = sorted_liste_date_maree[i]
@@ -134,5 +202,15 @@ for i in range(len(sorted_liste_date_maree)):
     else:
         next = sorted_liste_date_maree[i + 1]
     
-    if current["type"] == "HW" and ( next['date'].hour > 6 and previous['date'].hour < 19 ) :
-        print(f"Debut: {previous['date']}, Marée Haute: {current['date']}, Fin: {next['date']}")
+    if current["type"] == "HW" :
+        lever, coucher = heures_lever_coucher_locale(longitude_kourou,latitude_kourou,previous['date'].date(), fuseau_kourou)
+        result=intersection((lever,coucher),(previous['date'],next['date']))
+        if result != None:
+            debut=result[0]
+            fin=result[1]
+            haute=current['date']
+            print(f"Debut: {debut}, Marée Haute: {current['date']}, Fin: {fin}")
+            liste_finale.setdefault(debut.strftime("%A %d %B %Y"),[]).append({'debut': debut.strftime("%H:%M"), 'fin': fin.strftime("%H:%M"), 'haute': haute.strftime("%H:%M")})
+
+pprint.pprint(liste_finale)
+            
