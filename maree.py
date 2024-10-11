@@ -23,7 +23,7 @@ harbor_name="ILES_DU_SALUT"
 utc="-3"
 seuil="2" # seuil à 2 m pour la marée
 number_of_days=10
-screenshot_path="chart2"
+screenshot_path="screenshot"
 debug_ocr=False
 # Exemple d'utilisation pour Kourou :
 longitude_kourou = '-52.78'

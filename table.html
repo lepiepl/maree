@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Marée</title>
+    <style>
+        .container {
+            display: flex;
+            justify-content: center;
+        }
+        table {
+            border-collapse: collapse;
+            font-size: 5vw;
+
+        }
+        th, td {
+            border: 1px solid #ddd;
+            padding: 8px;
+        }
+        th {
+            background-color: #b3edff;
+            color: rgb(0, 0, 0);
+        }
+        table th, td {
+            text-align: center;
+        }
+        .date {
+            background-color: #f2f2f2; /* Couleur de fond personnalisée */
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <table>
+            {% for date, creneaux in data.items() %}
+            <tbody>
+                    <tr class="date"><td colspan="3">{{ date }}</td></tr>
+                    {% for creneau in creneaux %}
+                        <tr>
+                            <td>Créneau: {{ creneau.debut }} - {{ creneau.fin }}</td>
+                            <td>HM: {{ creneau.haute }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            {% endfor %}
+            </table>
+    </div>
+</body>
+</html>
