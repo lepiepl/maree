@@ -239,7 +239,7 @@ for i,current in enumerate(sorted_liste_date_maree):
             lc = locale.setlocale(locale.LC_TIME)
             try:
                 locale.setlocale(locale.LC_TIME, "fr_FR.utf8")
-                liste_finale.setdefault(debut.strftime("%A %d %B %Y"), []).append({'debut': debut.strftime(
+                liste_finale.setdefault(debut.strftime("%A %d %B").title(), []).append({'debut': debut.strftime(
                     "%H:%M"), 'fin': fin.strftime("%H:%M"), 'haute': haute.strftime("%H:%M")})
             finally:
                 locale.setlocale(locale.LC_TIME, lc)
