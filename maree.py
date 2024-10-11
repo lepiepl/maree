@@ -1,9 +1,14 @@
-
-import locale
-import pprint
-import zoneinfo
 from datetime import date, timedelta, datetime
 from collections import OrderedDict
+import json
+import locale
+import zoneinfo
+import re
+import pytesseract
+import cv2
+import numpy as np
+import ephem
+from jinja2 import Template
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -11,24 +16,19 @@ from selenium.webdriver.firefox.options import Options
 
 from selenium.webdriver.firefox.service import Service as FirefoxService
 from webdriver_manager.firefox import GeckoDriverManager
-import re
-import pytesseract
-import cv2
-import numpy as np
-import ephem
-from jinja2 import Template
 
-url_shom = "https://maree.shom.fr/harbor"
-harbor_name = "ILES_DU_SALUT"
-utc = "-3"
-seuil = "2"  # seuil à 2 m pour la marée
-number_of_days = 10
-screenshot_path = "screenshot"
-debug_ocr = False
+URL_SHOM = "https://maree.shom.fr/harbor"
+HARBOR_NAME = "ILES_DU_SALUT"
+UTC = "-3"
+SEUIL_MIN = "2"  # seuil à 2 m pour la marée
+HORIZON_JOUR = 10
+SCREENSHOT_PATH = "screenshot"
+OUTPUT_FILE="output/maree.html"
+DEBUG_OCR = False
 # Exemple d'utilisation pour Kourou :
-longitude_kourou = '-52.78'
-latitude_kourou = '5.22'
-fuseau_kourou = 'America/Buenos_Aires'
+LONGITUDE_KOUROU = '-52.78'
+LATITUDE_KOUROU = '5.22'
+FUSEAU_HORAIRE_KOUROU = 'America/Buenos_Aires'
 
 
 def generate_html_with_jinja(data, template_file="table.html", output_file="maree.html"):
@@ -39,10 +39,10 @@ def generate_html_with_jinja(data, template_file="table.html", output_file="mare
         template_file: Le nom du fichier template Jinja.
     """
 
-    with open(template_file, 'r') as f:
+    with open(template_file, 'r',encoding='UTF-8') as f:
         template = Template(f.read())
 
-    with open(output_file, "w") as f:
+    with open(output_file, "w",encoding='UTF-8') as f:
         rendered_html = template.render(data=data)
         f.write(rendered_html)
 
@@ -82,7 +82,7 @@ def ocr(image_path, current_date):
         cropped = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
         cropped = cv2.bitwise_not(cropped)
         ret, cropped = cv2.threshold(cropped, 150, 255, cv2.THRESH_BINARY)
-        if debug_ocr:
+        if DEBUG_OCR:
             cv2.imwrite(f'{image_path}-{index}.png', cropped)
             print(f'{image_path}-{index}.png')
         index = index+1
@@ -93,7 +93,7 @@ def ocr(image_path, current_date):
         result = re.search(r".*([012]\d:[012345]\d).*", text)
         if result:
             current_aware_date = datetime.strptime(
-                f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
+                f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(FUSEAU_HORAIRE_KOUROU))
             liste_date_maree.append(
                 {"type": "seuil", "date": current_aware_date})
         else:
@@ -141,9 +141,9 @@ def heures_lever_coucher_locale(longitude, latitude, date, fuseau_horaire='UTC-3
 
 
 def screenshot(new_date):
-    d1 = new_date.strftime("%Y-%m-%d")
+    new_date_string = new_date.strftime("%Y-%m-%d")
 
-    driver.get(f'{url_shom}/{harbor_name}/hlt/0?date={d1}&utc={utc}')
+    driver.get(f'{URL_SHOM}/{HARBOR_NAME}/hlt/0?date={new_date_string}&utc={UTC}')
 
     elements = driver.find_elements(By.CLASS_NAME, "radio-inline")
     for radio in elements:
@@ -156,7 +156,7 @@ def screenshot(new_date):
 
     elements = driver.find_elements(By.ID, "chart-canvas")
     for element in elements:
-        element.screenshot(f"{screenshot_path}/chart-{d1}.png")
+        element.screenshot(f"{SCREENSHOT_PATH}/chart-{new_date_string}.png")
 
     elements = driver.find_elements(By.CLASS_NAME, "slick-current")
     for element in elements:
@@ -165,7 +165,7 @@ def screenshot(new_date):
             result = re.search(r"(LW|HW) (\d\d:\d\d) (\d.\d\d) ---", row.text)
             if result:
                 current_aware_date = datetime.strptime(
-                    f'{d1} {result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
+                    f'{new_date_string} {result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(FUSEAU_HORAIRE_KOUROU))
                 liste_date_maree.append(
                     {"type": result.group(1), "date": current_aware_date})
 
@@ -200,16 +200,15 @@ driver = webdriver.Firefox(
 options=options, service=FirefoxService(GeckoDriverManager().install()))
 driver.implicitly_wait(3)
 new_date = today
-for i in range(0, number_of_days):
+for i in range(0, HORIZON_JOUR):
     d1 = new_date.strftime("%Y-%m-%d")
     print(f"{d1}")
     screenshot(new_date)
-    ocr(f"{screenshot_path}/chart-{d1}.png", d1)
+    ocr(f"{SCREENSHOT_PATH}/chart-{d1}.png", d1)
     new_date = new_date + timedelta(days=1)
 driver.quit()
 
 sorted_liste_date_maree = sorted(liste_date_maree, key=lambda x: x["date"])
-seuil_courant = ""
 
 liste_finale = OrderedDict()
 for i,current in enumerate(sorted_liste_date_maree):
@@ -230,7 +229,7 @@ for i,current in enumerate(sorted_liste_date_maree):
 
     if current["type"] == "HW":
         lever, coucher = heures_lever_coucher_locale(
-            longitude_kourou, latitude_kourou, previous_element['date'].date(), fuseau_kourou)
+            LONGITUDE_KOUROU, LATITUDE_KOUROU, previous_element['date'].date(), FUSEAU_HORAIRE_KOUROU)
         result = intersection(
             (lever, coucher), (previous_element['date'], next_element['date']))
         if result is not None:
@@ -247,6 +246,8 @@ for i,current in enumerate(sorted_liste_date_maree):
 
 
 # Générer le fichier HTML
-generate_html_with_jinja(liste_finale)
+generate_html_with_jinja(liste_finale,output_file=OUTPUT_FILE)
+# convert to json
+od1 = json.dumps(liste_finale, indent=4)
 
-pprint.pprint(liste_finale)
+print(od1)
