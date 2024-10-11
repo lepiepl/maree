@@ -1,4 +1,5 @@
    
+import locale
 import pprint
 import zoneinfo
 from selenium import webdriver
@@ -14,7 +15,8 @@ import pytesseract
 import cv2
 import numpy as np
 import ephem
-
+from collections import OrderedDict
+from jinja2 import Template
 
 url_shom="https://maree.shom.fr/harbor"
 harbor_name="ILES_DU_SALUT"
@@ -27,6 +29,23 @@ debug_ocr=False
 longitude_kourou = '-52.78'
 latitude_kourou = '5.22'
 fuseau_kourou='America/Buenos_Aires'
+
+
+def generate_html_with_jinja(data, template_file="table.html",output_file="maree.html"):
+    """Génère un fichier HTML avec CSS à partir d'un OrderedDict en utilisant Jinja.
+
+    Args:
+        data: Un OrderedDict contenant les données de la table.
+        template_file: Le nom du fichier template Jinja.
+    """
+
+    with open(template_file, 'r') as f:
+        template = Template(f.read())
+
+    with open(output_file, "w") as f:
+        rendered_html = template.render(data=data)
+        f.write(rendered_html)
+
 
 def ocr(image_path,current_date):
     image = cv2.imread(image_path)
@@ -185,7 +204,7 @@ driver.quit()
 sorted_liste_date_maree = sorted(liste_date_maree, key=lambda x: x["date"])
 seuil_courant=""
 
-liste_finale={}
+liste_finale=OrderedDict()
 for i in range(len(sorted_liste_date_maree)):
     # Élément actuel
     current = sorted_liste_date_maree[i]
@@ -209,8 +228,15 @@ for i in range(len(sorted_liste_date_maree)):
             debut=result[0]
             fin=result[1]
             haute=current['date']
-            print(f"Debut: {debut}, Marée Haute: {current['date']}, Fin: {fin}")
-            liste_finale.setdefault(debut.strftime("%A %d %B %Y"),[]).append({'debut': debut.strftime("%H:%M"), 'fin': fin.strftime("%H:%M"), 'haute': haute.strftime("%H:%M")})
+            lc = locale.setlocale(locale.LC_TIME)
+            try:
+                locale.setlocale(locale.LC_TIME, "fr_FR.utf8")
+                liste_finale.setdefault(debut.strftime("%A %d %B %Y"),[]).append({'debut': debut.strftime("%H:%M"), 'fin': fin.strftime("%H:%M"), 'haute': haute.strftime("%H:%M")})
+            finally:
+                locale.setlocale(locale.LC_TIME, lc)
+
+
+# Générer le fichier HTML
+generate_html_with_jinja(liste_finale)
 
 pprint.pprint(liste_finale)
-            
