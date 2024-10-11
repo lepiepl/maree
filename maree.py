@@ -1,7 +1,9 @@
-   
+
 import locale
 import pprint
 import zoneinfo
+from datetime import date, timedelta, datetime
+from collections import OrderedDict
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -9,29 +11,27 @@ from selenium.webdriver.firefox.options import Options
 
 from selenium.webdriver.firefox.service import Service as FirefoxService
 from webdriver_manager.firefox import GeckoDriverManager
-from datetime import date, timedelta, datetime
 import re
 import pytesseract
 import cv2
 import numpy as np
 import ephem
-from collections import OrderedDict
 from jinja2 import Template
 
-url_shom="https://maree.shom.fr/harbor"
-harbor_name="ILES_DU_SALUT"
-utc="-3"
-seuil="2" # seuil à 2 m pour la marée
-number_of_days=10
-screenshot_path="screenshot"
-debug_ocr=False
+url_shom = "https://maree.shom.fr/harbor"
+harbor_name = "ILES_DU_SALUT"
+utc = "-3"
+seuil = "2"  # seuil à 2 m pour la marée
+number_of_days = 10
+screenshot_path = "screenshot"
+debug_ocr = False
 # Exemple d'utilisation pour Kourou :
 longitude_kourou = '-52.78'
 latitude_kourou = '5.22'
-fuseau_kourou='America/Buenos_Aires'
+fuseau_kourou = 'America/Buenos_Aires'
 
 
-def generate_html_with_jinja(data, template_file="table.html",output_file="maree.html"):
+def generate_html_with_jinja(data, template_file="table.html", output_file="maree.html"):
     """Génère un fichier HTML avec CSS à partir d'un OrderedDict en utilisant Jinja.
 
     Args:
@@ -47,7 +47,7 @@ def generate_html_with_jinja(data, template_file="table.html",output_file="maree
         f.write(rendered_html)
 
 
-def ocr(image_path,current_date):
+def ocr(image_path, current_date):
     image = cv2.imread(image_path)
     hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
     lower = np.array([0, 0, 0])
@@ -60,24 +60,24 @@ def ocr(image_path,current_date):
 # A smaller value like (10, 10) will detect
 # each word instead of a sentence.
     rect_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 1))
- 
+
 # Applying dilation on the threshold image
-    dilation = cv2.dilate(mask, rect_kernel, iterations = 10)
- 
+    dilation = cv2.dilate(mask, rect_kernel, iterations=10)
+
 # Finding contours
     contours, hierarchy = cv2.findContours(dilation, cv2.RETR_EXTERNAL,
-                                                 cv2.CHAIN_APPROX_NONE)
+                                           cv2.CHAIN_APPROX_NONE)
  # Creating a copy of image
     im2 = image.copy()
-  
+
 # Looping through the identified contours
 # Then rectangular part is cropped and passed on
 # to pytesseract for extracting text from it
 # Extracted text is then written into the text file
-    index=0
+    index = 0
     for cnt in contours:
         x, y, w, h = cv2.boundingRect(cnt)
-     
+
         cropped = im2[y:y + h, x:x + w]
         cropped = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
         cropped = cv2.bitwise_not(cropped)
@@ -85,14 +85,17 @@ def ocr(image_path,current_date):
         if debug_ocr:
             cv2.imwrite(f'{image_path}-{index}.png', cropped)
             print(f'{image_path}-{index}.png')
-        index=index+1
-     
+        index = index+1
+
     # Apply OCR on the cropped image
-        text = pytesseract.image_to_string(cropped,config='--psm 12 --oem 1 -c tessedit_char_whitelist="IlO0123456789m:- ."')
+        text = pytesseract.image_to_string(
+            cropped, config='--psm 12 --oem 1 -c tessedit_char_whitelist="IlO0123456789m:- ."')
         result = re.search(r".*([012]\d:[012345]\d).*", text)
         if result:
-            current_aware_date=datetime.strptime(f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
-            liste_date_maree.append({"type": "seuil","date": current_aware_date })
+            current_aware_date = datetime.strptime(
+                f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
+            liste_date_maree.append(
+                {"type": "seuil", "date": current_aware_date})
         else:
             print("error during ocr")
             exit(1)
@@ -126,25 +129,25 @@ def heures_lever_coucher_locale(longitude, latitude, date, fuseau_horaire='UTC-3
 
         # Convertir en heure locale
         fuseau = zoneinfo.ZoneInfo(fuseau_horaire)
-        lever_local = lever_utc.datetime().replace(tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
-        coucher_local = coucher_utc.datetime().replace(tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
-     
+        lever_local = lever_utc.datetime().replace(
+            tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
+        coucher_local = coucher_utc.datetime().replace(
+            tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
+
         return lever_local, coucher_local
     except (ephem.NeverRisingError, ephem.NeverSettingError) as e:
         print(e)
         return None
 
 
-
-
 def screenshot(new_date):
     d1 = new_date.strftime("%Y-%m-%d")
-    
+
     driver.get(f'{url_shom}/{harbor_name}/hlt/0?date={d1}&utc={utc}')
 
     elements = driver.find_elements(By.CLASS_NAME, "radio-inline")
     for radio in elements:
-        if(radio.text=="Seuil" or radio.text=="Threshold" ):
+        if (radio.text == "Seuil" or radio.text == "Threshold"):
             radio.click()
 
     elements = driver.find_elements(By.ID, "chart-control-input")
@@ -154,84 +157,91 @@ def screenshot(new_date):
     elements = driver.find_elements(By.ID, "chart-canvas")
     for element in elements:
         element.screenshot(f"{screenshot_path}/chart-{d1}.png")
-        
+
     elements = driver.find_elements(By.CLASS_NAME, "slick-current")
     for element in elements:
-        rows=element.find_elements(By.TAG_NAME,"tr")
+        rows = element.find_elements(By.TAG_NAME, "tr")
         for row in rows:
             result = re.search(r"(LW|HW) (\d\d:\d\d) (\d.\d\d) ---", row.text)
             if result:
-                current_aware_date=datetime.strptime(f'{d1} {result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
-                liste_date_maree.append({"type": result.group(1),"date": current_aware_date })
+                current_aware_date = datetime.strptime(
+                    f'{d1} {result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(fuseau_kourou))
+                liste_date_maree.append(
+                    {"type": result.group(1), "date": current_aware_date})
+
 
 def intersection(interval1, interval2):
-  """Calcule l'intersection de deux intervalles de date.
+    """Calcule l'intersection de deux intervalles de date.
 
-  Args:
-    interval1: Un tuple de deux objets datetime représentant le début et la fin du premier intervalle.
-    interval2: Un tuple de deux objets datetime représentant le début et la fin du deuxième intervalle.
+    Args:
+      interval1: Un tuple de deux objets datetime représentant le début et la fin du premier intervalle.
+      interval2: Un tuple de deux objets datetime représentant le début et la fin du deuxième intervalle.
 
-  Returns:
-    Un tuple représentant l'intersection des deux intervalles, ou None s'il n'y en a pas.
-  """
+    Returns:
+      Un tuple représentant l'intersection des deux intervalles, ou None s'il n'y en a pas.
+    """
 
-  debut_intersection = max(interval1[0], interval2[0])
-  fin_intersection = min(interval1[1], interval2[1])
+    debut_intersection = max(interval1[0], interval2[0])
+    fin_intersection = min(interval1[1], interval2[1])
 
-  if debut_intersection <= fin_intersection:
-    return debut_intersection, fin_intersection
-  else:
-    return None
+    if debut_intersection <= fin_intersection:
+        return debut_intersection, fin_intersection
+    else:
+        return None
 
 
 today = date.today()
 options = Options()
 options.add_argument("--headless")
 
-liste_date_maree=[]
+liste_date_maree = []
 
-driver = webdriver.Firefox(options=options,service=FirefoxService(GeckoDriverManager().install())) 
+driver = webdriver.Firefox(
+options=options, service=FirefoxService(GeckoDriverManager().install()))
 driver.implicitly_wait(3)
-new_date=today
-for i in range(0,number_of_days):
+new_date = today
+for i in range(0, number_of_days):
     d1 = new_date.strftime("%Y-%m-%d")
     print(f"{d1}")
-    screenshot(new_date) 
-    ocr(f"{screenshot_path}/chart-{d1}.png",d1)
+    screenshot(new_date)
+    ocr(f"{screenshot_path}/chart-{d1}.png", d1)
     new_date = new_date + timedelta(days=1)
 driver.quit()
 
 sorted_liste_date_maree = sorted(liste_date_maree, key=lambda x: x["date"])
-seuil_courant=""
+seuil_courant = ""
 
-liste_finale=OrderedDict()
-for i in range(len(sorted_liste_date_maree)):
+liste_finale = OrderedDict()
+for i,current in enumerate(sorted_liste_date_maree):
     # Élément actuel
-    current = sorted_liste_date_maree[i]
-    
+    #current = sorted_liste_date_maree[i]
+
     # Élément précédent
     if i == 0:
-        previous = sorted_liste_date_maree[0]  # Reste au début de la liste
+        previous_element = sorted_liste_date_maree[0]  # Reste au début de la liste
     else:
-        previous = sorted_liste_date_maree[i - 1]
-    
+        previous_element = sorted_liste_date_maree[i - 1]
+
     # Élément suivant
     if i == len(sorted_liste_date_maree) - 1:
-        next = sorted_liste_date_maree[-1]  # Reste à la fin de la liste
+        next_element = sorted_liste_date_maree[-1]  # Reste à la fin de la liste
     else:
-        next = sorted_liste_date_maree[i + 1]
-    
-    if current["type"] == "HW" :
-        lever, coucher = heures_lever_coucher_locale(longitude_kourou,latitude_kourou,previous['date'].date(), fuseau_kourou)
-        result=intersection((lever,coucher),(previous['date'],next['date']))
-        if result != None:
-            debut=result[0]
-            fin=result[1]
-            haute=current['date']
+        next_element = sorted_liste_date_maree[i + 1]
+
+    if current["type"] == "HW":
+        lever, coucher = heures_lever_coucher_locale(
+            longitude_kourou, latitude_kourou, previous_element['date'].date(), fuseau_kourou)
+        result = intersection(
+            (lever, coucher), (previous_element['date'], next_element['date']))
+        if result is not None:
+            debut = result[0]
+            fin = result[1]
+            haute = current['date']
             lc = locale.setlocale(locale.LC_TIME)
             try:
                 locale.setlocale(locale.LC_TIME, "fr_FR.utf8")
-                liste_finale.setdefault(debut.strftime("%A %d %B %Y"),[]).append({'debut': debut.strftime("%H:%M"), 'fin': fin.strftime("%H:%M"), 'haute': haute.strftime("%H:%M")})
+                liste_finale.setdefault(debut.strftime("%A %d %B %Y"), []).append({'debut': debut.strftime(
+                    "%H:%M"), 'fin': fin.strftime("%H:%M"), 'haute': haute.strftime("%H:%M")})
             finally:
                 locale.setlocale(locale.LC_TIME, lc)
 
