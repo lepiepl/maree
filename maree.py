@@ -82,6 +82,7 @@ def ocr(image_path, current_date):
         cropped = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
         cropped = cv2.bitwise_not(cropped)
         ret, cropped = cv2.threshold(cropped, 150, 255, cv2.THRESH_BINARY)
+        cropped = cv2.resize(cropped,None,fx=1.5,fy=1.5)
         if DEBUG_OCR:
             cv2.imwrite(f'{image_path}-{index}.png', cropped)
             print(f'{image_path}-{index}.png')
@@ -89,15 +90,18 @@ def ocr(image_path, current_date):
 
     # Apply OCR on the cropped image
         text = pytesseract.image_to_string(
-            cropped, config='--psm 12 --oem 1 -c tessedit_char_whitelist="IlO0123456789m:- ."')
-        result = re.search(r".*([012]\d:[012345]\d).*", text)
+            cropped, config='--psm 11 --oem 1 -c tessedit_char_whitelist="IlO0123456789m:- ."')
+        result = re.search(r".*([012]\d) ?[:\. ]? ?([012345]\d).*", text)
+        print(text)
         if result:
+            print (f'Texte détecté: {result.group(1)}:{result.group(2)}')
             current_aware_date = datetime.strptime(
-                f'{current_date} {result.group(1)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(FUSEAU_HORAIRE_KOUROU))
+                f'{current_date} {result.group(1)}:{result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(FUSEAU_HORAIRE_KOUROU))
             liste_date_maree.append(
                 {"type": "seuil", "date": current_aware_date})
         else:
             print("error during ocr")
+            driver.quit()
             exit(1)
 
 
@@ -197,7 +201,7 @@ options.add_argument("--headless")
 liste_date_maree = []
 
 driver = webdriver.Firefox(
-options=options, service=FirefoxService(GeckoDriverManager().install()))
+options=options, service=FirefoxService(executable_path='/usr/local/bin/geckodriver'))
 driver.implicitly_wait(3)
 new_date = today
 for i in range(0, HORIZON_JOUR):
@@ -249,5 +253,3 @@ for i,current in enumerate(sorted_liste_date_maree):
 generate_html_with_jinja(liste_finale,output_file=OUTPUT_FILE)
 # convert to json
 od1 = json.dumps(liste_finale, indent=4)
-
-print(od1)
