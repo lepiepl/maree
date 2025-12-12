@@ -92,9 +92,9 @@ def ocr(image_path, current_date):
         text = pytesseract.image_to_string(
             cropped, config='--psm 11 --oem 1 -c tessedit_char_whitelist="IlO0123456789m:- ."')
         result = re.search(r".*([012]\d) ?[:\. ]? ?([012345]\d).*", text)
-        print(text)
+
         if result:
-            print (f'Texte détecté: {result.group(1)}:{result.group(2)}')
+            print (f'Heure détecté: {result.group(1)}:{result.group(2)}')
             current_aware_date = datetime.strptime(
                 f'{current_date} {result.group(1)}:{result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(FUSEAU_HORAIRE_KOUROU))
             liste_date_maree.append(
