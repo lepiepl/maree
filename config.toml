@@ -1,0 +1,50 @@
+# Configuration de génération des créneaux de marée.
+# Fichier éditable manuellement (format TOML).
+
+[shom]
+# API publique utilisée par https://maree.shom.fr (pas de clé, pas de navigateur).
+api_url = "https://maree.shom.fr/api/hdm"
+# Identifiant du port SHOM (ex: ILES_DU_SALUT, CAYENNE_DEGRAD_DES_CANNES, ...).
+harbor = "ILES_DU_SALUT"
+# Fuseau horaire des prédictions SHOM (offset entier en heures, ex: -3 pour la Guyane).
+utc_offset = -3
+# Nombre de jours à partir de "start_date" (ou aujourd'hui si vide).
+days = 10
+# Date de début "YYYY-MM-DD" ; laisser vide pour aujourd'hui.
+start_date = ""
+
+[tide]
+# Seuil de hauteur d'eau (m) : on cherche les créneaux où la mer est >= seuil.
+threshold_meters = 2.0
+# Ne conserver que les créneaux de jour (intersection avec lever/coucher du soleil).
+daylight_only = true
+
+[location]
+# Position utilisée pour le calcul du lever/coucher du soleil.
+name = "Kourou"
+latitude = 5.22
+longitude = -52.78
+# Fuseau IANA pour les heures affichées/calculées.
+timezone = "America/Cayenne"
+
+# Sorties générées (plusieurs possibles en même temps).
+# Formats supportés : "jsonc", "json", "html".
+[[outputs]]
+format = "jsonc"
+file = "output/maree.jsonc"
+
+[[outputs]]
+format = "html"
+file = "output/maree.html"
+template = "templates/table.html" # utilisé seulement pour le format html
+copy_css = true                    # copie output/style.css à côté du HTML
+
+[display]
+# Locale pour le libellé du jour (ex: "Lundi 21 Décembre"). Laisser vide pour auto.
+locale = "fr_FR.UTF-8"
+# Indentation JSON/JSONC.
+indent = 2
+
+[debug]
+# Affiche des détails (requêtes, points, franchissements).
+enabled = false
