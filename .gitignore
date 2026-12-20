@@ -1,4 +1,13 @@
 geckodriver.log
-screenshot/*.png
-maree.html
-venv
+__pycache__/
+*.pyc
+*.swp
+.pytest_cache/
+.venv/
+venv/
+
+# sorties générées
+output/*.html
+output/*.json
+output/*.jsonc
+screenshot/

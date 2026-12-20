@@ -1,255 +1,188 @@
-from datetime import date, timedelta, datetime
-from collections import OrderedDict
-import json
-import locale
-import zoneinfo
-import re
-import pytesseract
-import cv2
-import numpy as np
-import ephem
-from jinja2 import Template
-from selenium import webdriver
-from selenium.webdriver.common.by import By
-from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.firefox.options import Options
+#!/usr/bin/env python3
+"""Génère les créneaux de navigation (marée haute de jour) à partir des données SHOM.
 
-from selenium.webdriver.firefox.service import Service as FirefoxService
-from webdriver_manager.firefox import GeckoDriverManager
+- Source: API publique maree.shom.fr (pas de navigateur, pas d'OCR).
+- Configuration: config.toml (TOML).
+- Sorties: jsonc / json / html (plusieurs simultanées).
+"""
+from __future__ import annotations
 
-URL_SHOM = "https://maree.shom.fr/harbor"
-HARBOR_NAME = "ILES_DU_SALUT"
-UTC = "-3"
-SEUIL_MIN = "2"  # seuil à 2 m pour la marée
-HORIZON_JOUR = 10
-SCREENSHOT_PATH = "screenshot"
-OUTPUT_FILE="output/maree.html"
-DEBUG_OCR = False
-# Exemple d'utilisation pour Kourou :
-LONGITUDE_KOUROU = '-52.78'
-LATITUDE_KOUROU = '5.22'
-FUSEAU_HORAIRE_KOUROU = 'America/Buenos_Aires'
+import argparse
+import sys
+from datetime import date, datetime, timedelta
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+try:
+    import tomllib  # py>=3.11
+except Exception:  # pragma: no cover
+    tomllib = None  # type: ignore
+
+from render import render_all
+from shom import ShomClient, ShomError
+from tides import compute_windows
 
 
-def generate_html_with_jinja(data, template_file="table.html", output_file="maree.html"):
-    """Génère un fichier HTML avec CSS à partir d'un OrderedDict en utilisant Jinja.
-
-    Args:
-        data: Un OrderedDict contenant les données de la table.
-        template_file: Le nom du fichier template Jinja.
-    """
-
-    with open(template_file, 'r',encoding='UTF-8') as f:
-        template = Template(f.read())
-
-    with open(output_file, "w",encoding='UTF-8') as f:
-        rendered_html = template.render(data=data)
-        f.write(rendered_html)
+DEFAULT_CONFIG = "config.toml"
 
 
-def ocr(image_path, current_date):
-    image = cv2.imread(image_path)
-    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    lower = np.array([0, 0, 0])
-    upper = np.array([179, 255, 59])
-    mask = cv2.inRange(hsv, lower, upper)
-
-# Specify structure shape and kernel size.
-# Kernel size increases or decreases the area
-# of the rectangle to be detected.
-# A smaller value like (10, 10) will detect
-# each word instead of a sentence.
-    rect_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (1, 1))
-
-# Applying dilation on the threshold image
-    dilation = cv2.dilate(mask, rect_kernel, iterations=10)
-
-# Finding contours
-    contours, hierarchy = cv2.findContours(dilation, cv2.RETR_EXTERNAL,
-                                           cv2.CHAIN_APPROX_NONE)
- # Creating a copy of image
-    im2 = image.copy()
-
-# Looping through the identified contours
-# Then rectangular part is cropped and passed on
-# to pytesseract for extracting text from it
-# Extracted text is then written into the text file
-    index = 0
-    for cnt in contours:
-        x, y, w, h = cv2.boundingRect(cnt)
-
-        cropped = im2[y:y + h, x:x + w]
-        cropped = cv2.cvtColor(cropped, cv2.COLOR_BGR2GRAY)
-        cropped = cv2.bitwise_not(cropped)
-        ret, cropped = cv2.threshold(cropped, 150, 255, cv2.THRESH_BINARY)
-        cropped = cv2.resize(cropped,None,fx=1.5,fy=1.5)
-        if DEBUG_OCR:
-            cv2.imwrite(f'{image_path}-{index}.png', cropped)
-            print(f'{image_path}-{index}.png')
-        index = index+1
-
-    # Apply OCR on the cropped image
-        text = pytesseract.image_to_string(
-            cropped, config='--psm 11 --oem 1 -c tessedit_char_whitelist="IlO0123456789m:- ."')
-        result = re.search(r".*([012]\d) ?[:\. ]? ?([012345]\d).*", text)
-
-        if result:
-            print (f'Heure détecté: {result.group(1)}:{result.group(2)}')
-            current_aware_date = datetime.strptime(
-                f'{current_date} {result.group(1)}:{result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(FUSEAU_HORAIRE_KOUROU))
-            liste_date_maree.append(
-                {"type": "seuil", "date": current_aware_date})
-        else:
-            print("error during ocr")
-            driver.quit()
-            exit(1)
+def load_config(path: str | Path) -> dict:
+    path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Fichier de configuration introuvable: {path}")
+    if tomllib is None:
+        raise RuntimeError("Python 3.11+ requis (module tomllib absent).")
+    with path.open("rb") as f:
+        data = tomllib.load(f)
+    if not isinstance(data, dict):
+        raise ValueError("Configuration TOML invalide (racine doit être une table).")
+    return data
 
 
-def heures_lever_coucher_locale(longitude, latitude, date, fuseau_horaire='UTC-3'):
-    """Calcule les heures de lever et de coucher du soleil pour un lieu et une date donnés en heure locale.
+def _get(cfg: dict, *keys, default=None):
+    cur = cfg
+    for k in keys:
+        if not isinstance(cur, dict) or k not in cur:
+            return default
+        cur = cur[k]
+    return cur
 
-    Args:
-        longitude (str): Longitude du lieu.
-        latitude (str): Latitude du lieu.
-        date (datetime.date): Date pour laquelle effectuer le calcul.
-        fuseau_horaire (str, optionnel): Fuseau horaire sous forme de chaîne (par exemple, 'UTC-3').
 
-    Returns:
-        tuple: Un tuple contenant l'heure de lever et l'heure de coucher du soleil en heure locale, ou None en cas d'erreur.
-    """
+def build_settings(cfg: dict, args: argparse.Namespace) -> dict:
+    shom = cfg.get("shom", {}) if isinstance(cfg.get("shom"), dict) else {}
+    tide = cfg.get("tide", {}) if isinstance(cfg.get("tide"), dict) else {}
+    loc = cfg.get("location", {}) if isinstance(cfg.get("location"), dict) else {}
+    display = cfg.get("display", {}) if isinstance(cfg.get("display"), dict) else {}
+    debug = cfg.get("debug", {}) if isinstance(cfg.get("debug"), dict) else {}
+    outputs = cfg.get("outputs", [])
 
-    # Créer un observateur
-    observateur = ephem.Observer()
-    observateur.lon = longitude
-    observateur.lat = latitude
+    start_date_str = args.date or shom.get("start_date") or ""
+    if start_date_str:
+        start = date.fromisoformat(str(start_date_str))
+    else:
+        start = datetime.now().date()
 
-    # Créer un objet représentant le Soleil
-    soleil = ephem.Sun()
+    days = int(args.days if args.days is not None else shom.get("days", 10))
+    if days < 1 or days > 30:
+        raise ValueError("days doit être compris entre 1 et 30")
 
+    harbor = str(args.harbor or shom.get("harbor", "ILES_DU_SALUT")).strip()
+    if not harbor:
+        raise ValueError("shom.harbor est vide")
+
+    threshold = float(args.threshold if args.threshold is not None else tide.get("threshold_meters", 2.0))
+    tz_name = str(loc.get("timezone", "America/Cayenne"))
+    # validation fuseau
+    ZoneInfo(tz_name)
+
+    if not outputs:
+        outputs = [{"format": "jsonc", "file": "output/maree.jsonc"}]
+    if not isinstance(outputs, list):
+        raise ValueError("[[outputs]] doit être une liste de tables")
+
+    return {
+        "api_url": str(shom.get("api_url", "https://maree.shom.fr/api/hdm")),
+        "harbor": harbor,
+        "utc_offset": int(shom.get("utc_offset", -3)),
+        "days": days,
+        "start_date": start,
+        "threshold_m": threshold,
+        "daylight_only": bool(tide.get("daylight_only", True)),
+        "latitude": float(loc.get("latitude", 5.22)),
+        "longitude": float(loc.get("longitude", -52.78)),
+        "timezone": tz_name,
+        "location_name": str(loc.get("name", "")),
+        "locale": str(display.get("locale", "fr_FR.UTF-8") or ""),
+        "indent": int(display.get("indent", 2)),
+        "outputs": outputs,
+        "debug": bool(args.debug or debug.get("enabled", False)),
+    }
+
+
+def run(settings: dict) -> list[Path]:
+    client = ShomClient(base_url=settings["api_url"])
+    start: date = settings["start_date"]
+    days: int = settings["days"]
+    harbor: str = settings["harbor"]
+    utc_offset: int = settings["utc_offset"]
+
+    if settings["debug"]:
+        print(f"[debug] port={harbor} start={start} days={days} utc={utc_offset} seuil={settings['threshold_m']}m")
+
+    # Un appel pour les N jours (hauteurs toutes les 5 min) + un pour les pleines/basses mers.
+    levels = client.water_levels_5min(harbor, start, utc_offset, days)
     try:
-        observateur.date = date
-        lever_utc = observateur.next_rising(soleil)
-        coucher_utc = observateur.next_setting(soleil)
+        hlt = client.high_low_tides(harbor, start, utc_offset, days)
+    except ShomError as exc:
+        # non bloquant : on sait calculer les pleines mers via les maxima locaux
+        if settings["debug"]:
+            print(f"[debug] HLT indisponible, fallback sur maxima locaux: {exc}")
+        hlt = {}
 
-        # Convertir en heure locale
-        fuseau = zoneinfo.ZoneInfo(fuseau_horaire)
-        lever_local = lever_utc.datetime().replace(
-            tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
-        coucher_local = coucher_utc.datetime().replace(
-            tzinfo=zoneinfo.ZoneInfo('UTC')).astimezone(fuseau)
+    if settings["debug"]:
+        total = sum(len(v) for v in levels.values())
+        print(f"[debug] points={total} jours={len(levels)} hlt_jours={len(hlt)}")
 
-        return lever_local, coucher_local
-    except (ephem.NeverRisingError, ephem.NeverSettingError) as e:
-        print(e)
-        return None
+    windows = compute_windows(
+        day_points=levels,
+        high_tides_by_day=hlt,
+        threshold=settings["threshold_m"],
+        tz_name=settings["timezone"],
+        latitude=settings["latitude"],
+        longitude=settings["longitude"],
+        daylight_only=settings["daylight_only"],
+        locale_name=settings["locale"] or None,
+    )
 
+    if settings["debug"]:
+        for w in windows:
+            print(f"[debug] {w['date']} {w['start']}-{w['end']} HM={w['high']}")
 
-def screenshot(new_date):
-    new_date_string = new_date.strftime("%Y-%m-%d")
-
-    driver.get(f'{URL_SHOM}/{HARBOR_NAME}/hlt/0?date={new_date_string}&utc={UTC}')
-
-    elements = driver.find_elements(By.CLASS_NAME, "radio-inline")
-    for radio in elements:
-        if (radio.text == "Seuil" or radio.text == "Threshold"):
-            radio.click()
-
-    elements = driver.find_elements(By.ID, "chart-control-input")
-    elements[0].send_keys("2")
-    elements[0].send_keys(Keys.ENTER)
-
-    elements = driver.find_elements(By.ID, "chart-canvas")
-    for element in elements:
-        element.screenshot(f"{SCREENSHOT_PATH}/chart-{new_date_string}.png")
-
-    elements = driver.find_elements(By.CLASS_NAME, "slick-current")
-    for element in elements:
-        rows = element.find_elements(By.TAG_NAME, "tr")
-        for row in rows:
-            result = re.search(r"(LW|HW) (\d\d:\d\d) (\d.\d\d) ---", row.text)
-            if result:
-                current_aware_date = datetime.strptime(
-                    f'{new_date_string} {result.group(2)}', "%Y-%m-%d %H:%M").replace(tzinfo=zoneinfo.ZoneInfo(FUSEAU_HORAIRE_KOUROU))
-                liste_date_maree.append(
-                    {"type": result.group(1), "date": current_aware_date})
+    tz = ZoneInfo(settings["timezone"])
+    meta = {
+        "generated_at": datetime.now(tz).isoformat(timespec="seconds"),
+        "harbor": harbor,
+        "threshold_m": settings["threshold_m"],
+        "timezone": settings["timezone"],
+        "indent": settings["indent"],
+    }
+    written = render_all(windows, settings["outputs"], meta=meta)
+    return written
 
 
-def intersection(interval1, interval2):
-    """Calcule l'intersection de deux intervalles de date.
-
-    Args:
-      interval1: Un tuple de deux objets datetime représentant le début et la fin du premier intervalle.
-      interval2: Un tuple de deux objets datetime représentant le début et la fin du deuxième intervalle.
-
-    Returns:
-      Un tuple représentant l'intersection des deux intervalles, ou None s'il n'y en a pas.
-    """
-
-    debut_intersection = max(interval1[0], interval2[0])
-    fin_intersection = min(interval1[1], interval2[1])
-
-    if debut_intersection <= fin_intersection:
-        return debut_intersection, fin_intersection
-    else:
-        return None
+def parse_args(argv: list[str]) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Génère les créneaux de marée (SHOM) en JSONC/JSON/HTML.")
+    p.add_argument("--config", "-c", default=DEFAULT_CONFIG, help=f"Fichier de configuration TOML (défaut: {DEFAULT_CONFIG})")
+    p.add_argument("--date", help="Date de début YYYY-MM-DD (surcharge la config)")
+    p.add_argument("--days", type=int, help="Nombre de jours (surcharge la config)")
+    p.add_argument("--harbor", help="Identifiant du port SHOM (surcharge la config)")
+    p.add_argument("--threshold", type=float, help="Seuil en mètres (surcharge la config)")
+    p.add_argument("--debug", action="store_true", help="Mode verbeux")
+    return p.parse_args(argv)
 
 
-today = date.today()
-options = Options()
-options.add_argument("--headless")
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv or sys.argv[1:])
+    try:
+        cfg = load_config(args.config)
+        settings = build_settings(cfg, args)
+        written = run(settings)
+    except FileNotFoundError as exc:
+        print(f"Erreur: {exc}", file=sys.stderr)
+        return 2
+    except (ValueError, ShomError, RuntimeError) as exc:
+        print(f"Erreur: {exc}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Interrompu.", file=sys.stderr)
+        return 130
 
-liste_date_maree = []
-
-driver = webdriver.Firefox(
-options=options, service=FirefoxService(executable_path='/usr/local/bin/geckodriver'))
-driver.implicitly_wait(3)
-new_date = today
-for i in range(0, HORIZON_JOUR):
-    d1 = new_date.strftime("%Y-%m-%d")
-    print(f"{d1}")
-    screenshot(new_date)
-    ocr(f"{SCREENSHOT_PATH}/chart-{d1}.png", d1)
-    new_date = new_date + timedelta(days=1)
-driver.quit()
-
-sorted_liste_date_maree = sorted(liste_date_maree, key=lambda x: x["date"])
-
-liste_finale = OrderedDict()
-for i,current in enumerate(sorted_liste_date_maree):
-    # Élément actuel
-    #current = sorted_liste_date_maree[i]
-
-    # Élément précédent
-    if i == 0:
-        previous_element = sorted_liste_date_maree[0]  # Reste au début de la liste
-    else:
-        previous_element = sorted_liste_date_maree[i - 1]
-
-    # Élément suivant
-    if i == len(sorted_liste_date_maree) - 1:
-        next_element = sorted_liste_date_maree[-1]  # Reste à la fin de la liste
-    else:
-        next_element = sorted_liste_date_maree[i + 1]
-
-    if current["type"] == "HW":
-        lever, coucher = heures_lever_coucher_locale(
-            LONGITUDE_KOUROU, LATITUDE_KOUROU, previous_element['date'].date(), FUSEAU_HORAIRE_KOUROU)
-        result = intersection(
-            (lever, coucher), (previous_element['date'], next_element['date']))
-        if result is not None:
-            debut = result[0]
-            fin = result[1]
-            haute = current['date']
-            lc = locale.setlocale(locale.LC_TIME)
-            try:
-                locale.setlocale(locale.LC_TIME, "fr_FR.utf8")
-                liste_finale.setdefault(debut.strftime("%A %d %B").title(), []).append({'debut': debut.strftime(
-                    "%H:%M"), 'fin': fin.strftime("%H:%M"), 'haute': haute.strftime("%H:%M")})
-            finally:
-                locale.setlocale(locale.LC_TIME, lc)
+    for path in written:
+        print(f"Écrit: {path}")
+    if not written:
+        print("Aucune sortie générée (vérifiez [[outputs]] dans la config).")
+    return 0
 
 
-# Générer le fichier HTML
-generate_html_with_jinja(liste_finale,output_file=OUTPUT_FILE)
-# convert to json
-od1 = json.dumps(liste_finale, indent=4)
+if __name__ == "__main__":
+    raise SystemExit(main())

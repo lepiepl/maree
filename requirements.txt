@@ -1,0 +1,5 @@
+# Dépendances minimales.
+# - ephem : calcul lever/coucher du soleil (optionnel si daylight_only=false, mais recommandé)
+# - jinja2 : rendu HTML (nécessaire uniquement pour les sorties format="html")
+ephem>=4.1
+Jinja2>=3.1

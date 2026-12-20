@@ -1,0 +1,53 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from maree import load_config, build_settings, parse_args
+
+
+class TestConfig(unittest.TestCase):
+    def test_load_and_build_defaults(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "config.toml"
+            p.write_text("""
+[shom]
+harbor = "ILES_DU_SALUT"
+utc_offset = -3
+days = 5
+start_date = "2026-12-20"
+
+[tide]
+threshold_meters = 2.0
+daylight_only = true
+
+[location]
+latitude = 5.22
+longitude = -52.78
+timezone = "America/Cayenne"
+
+[[outputs]]
+format = "jsonc"
+file = "out.jsonc"
+""", encoding="utf-8")
+            cfg = load_config(p)
+            args = parse_args(["--config", str(p)])
+            s = build_settings(cfg, args)
+            self.assertEqual(s["harbor"], "ILES_DU_SALUT")
+            self.assertEqual(s["days"], 5)
+            self.assertEqual(s["threshold_m"], 2.0)
+            self.assertEqual(s["timezone"], "America/Cayenne")
+            self.assertEqual(s["start_date"].isoformat(), "2026-12-20")
+            self.assertEqual(len(s["outputs"]), 2 if False else 1)
+
+    def test_cli_overrides(self):
+        cfg = {"shom": {"harbor": "X", "days": 5, "utc_offset": -3, "start_date": "2026-12-20"},
+               "tide": {"threshold_meters": 2.0}, "location": {}, "outputs": [{"format":"json","file":"o.json"}]}
+        args = parse_args(["--days", "3", "--harbor", "Y", "--threshold", "1.5"])
+        s = build_settings(cfg, args)
+        self.assertEqual(s["days"], 3)
+        self.assertEqual(s["harbor"], "Y")
+        self.assertEqual(s["threshold_m"], 1.5)
+
+
+if __name__ == "__main__":
+    unittest.main()
