@@ -17,7 +17,7 @@ days = 5
 start_date = "2026-12-20"
 
 [tide]
-threshold_meters = 2.0
+thresholds_meters = [2.0, 2.5, 3.0]
 daylight_only = true
 
 [location]
@@ -34,19 +34,34 @@ file = "out.jsonc"
             s = build_settings(cfg, args)
             self.assertEqual(s["harbor"], "ILES_DU_SALUT")
             self.assertEqual(s["days"], 5)
-            self.assertEqual(s["threshold_m"], 2.0)
+            self.assertEqual(s["thresholds_m"], [2.0, 2.5, 3.0])
             self.assertEqual(s["timezone"], "America/Cayenne")
             self.assertEqual(s["start_date"].isoformat(), "2026-12-20")
             self.assertEqual(len(s["outputs"]), 2 if False else 1)
 
     def test_cli_overrides(self):
-        cfg = {"shom": {"harbor": "X", "days": 5, "utc_offset": -3, "start_date": "2026-12-20"},
-               "tide": {"threshold_meters": 2.0}, "location": {}, "outputs": [{"format":"json","file":"o.json"}]}
-        args = parse_args(["--days", "3", "--harbor", "Y", "--threshold", "1.5"])
+        cfg = {
+            "shom": {"harbor": "X", "days": 5, "utc_offset": -3, "start_date": "2026-12-20"},
+            "tide": {"thresholds_meters": [2.0, 2.5, 3.0]},
+            "location": {},
+            "outputs": [{"format": "json", "file": "o.json"}],
+        }
+        args = parse_args(["--days", "3", "--harbor", "Y", "--threshold", "1.5,2.0"])
         s = build_settings(cfg, args)
         self.assertEqual(s["days"], 3)
         self.assertEqual(s["harbor"], "Y")
-        self.assertEqual(s["threshold_m"], 1.5)
+        self.assertEqual(s["thresholds_m"], [1.5, 2.0])
+
+    def test_legacy_single_threshold(self):
+        cfg = {
+            "shom": {"harbor": "X", "days": 5, "utc_offset": -3, "start_date": "2026-12-20"},
+            "tide": {"threshold_meters": 2.0},
+            "location": {},
+            "outputs": [{"format": "json", "file": "o.json"}],
+        }
+        args = parse_args([])
+        s = build_settings(cfg, args)
+        self.assertEqual(s["thresholds_m"], [2.0])
 
 
 if __name__ == "__main__":

@@ -149,7 +149,10 @@ class TestComputeWindows(unittest.TestCase):
         self.assertEqual(len(res), 1)
         self.assertEqual(res[0]["date"], "2026-12-20")
         self.assertEqual(res[0]["high"], "10:00")
-        self.assertTrue(res[0]["start"] < res[0]["high"] < res[0]["end"])
+        self.assertEqual(len(res[0]["thresholds"]), 1)
+        t = res[0]["thresholds"][0]
+        self.assertTrue(t["reached"])
+        self.assertTrue(t["start"] < res[0]["high"] < t["end"])
 
     @unittest.skipUnless(_has_ephem(), "ephem non installé")
     def test_daylight_filter_excludes_night(self):
@@ -192,6 +195,90 @@ class TestComputeWindows(unittest.TestCase):
         )
         self.assertEqual(len(res), 1)
         self.assertEqual(res[0]["high"], "12:00")
+        self.assertTrue(res[0]["thresholds"][0]["reached"])
+
+    def test_multiple_thresholds_some_not_reached(self):
+        # Pleine mer à 2.8 m : 2.0 et 2.5 atteints, 3.0 non atteint.
+        day_points = {
+            "2026-12-20": [
+                ("06:00:00", 1.0),
+                ("07:00:00", 1.5),
+                ("08:00:00", 1.9),
+                ("09:00:00", 2.2),
+                ("10:00:00", 2.8),
+                ("11:00:00", 2.2),
+                ("12:00:00", 1.8),
+                ("13:00:00", 1.0),
+            ]
+        }
+        hlt = {"2026-12-20": [{"type": "tide.high", "time": "10:00", "height_m": 2.8, "coef": 50}]}
+        res = compute_windows(
+            day_points=day_points,
+            high_tides_by_day=hlt,
+            thresholds=[2.0, 2.5, 3.0],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+        )
+        self.assertEqual(len(res), 1)
+        by_m = {t["m"]: t for t in res[0]["thresholds"]}
+        self.assertEqual(set(by_m), {2.0, 2.5, 3.0})
+
+        self.assertTrue(by_m[2.0]["reached"])
+        self.assertTrue(by_m[2.5]["reached"])
+        self.assertFalse(by_m[3.0]["reached"])
+        self.assertIsNone(by_m[3.0]["start"])
+        self.assertIsNone(by_m[3.0]["end"])
+        # plus le seuil est haut, plus le créneau est resserré
+        self.assertLess(by_m[2.0]["start"], by_m[2.5]["start"])
+        self.assertGreater(by_m[2.0]["end"], by_m[2.5]["end"])
+
+    def test_all_thresholds_reached(self):
+        day_points = {
+            "2026-12-20": [
+                ("08:00:00", 1.0),
+                ("09:00:00", 2.2),
+                ("10:00:00", 3.4),
+                ("11:00:00", 2.1),
+                ("12:00:00", 1.0),
+            ]
+        }
+        hlt = {"2026-12-20": [{"type": "tide.high", "time": "10:00", "height_m": 3.4, "coef": 50}]}
+        res = compute_windows(
+            day_points=day_points,
+            high_tides_by_day=hlt,
+            thresholds=[2.0, 2.5, 3.0],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+        )
+        by_m = {t["m"]: t for t in res[0]["thresholds"]}
+        self.assertTrue(all(by_m[m]["reached"] for m in (2.0, 2.5, 3.0)))
+
+    def test_no_threshold_reached_excludes_slot(self):
+        # Max à 1.8 m : aucun seuil atteint => aucun créneau.
+        day_points = {
+            "2026-12-20": [
+                ("08:00:00", 1.0),
+                ("09:00:00", 1.5),
+                ("10:00:00", 1.8),
+                ("11:00:00", 1.4),
+                ("12:00:00", 1.0),
+            ]
+        }
+        hlt = {"2026-12-20": [{"type": "tide.high", "time": "10:00", "height_m": 1.8, "coef": 50}]}
+        res = compute_windows(
+            day_points=day_points,
+            high_tides_by_day=hlt,
+            thresholds=[2.0, 2.5, 3.0],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+        )
+        self.assertEqual(res, [])
 
 
 if __name__ == "__main__":

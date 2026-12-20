@@ -14,8 +14,10 @@ days = 10
 start_date = ""
 
 [tide]
-# Seuil de hauteur d'eau (m) : on cherche les créneaux où la mer est >= seuil.
-threshold_meters = 2.0
+# Seuils de hauteur d'eau (m), du plus large au plus resserré.
+# Donne la plage de navigation autour de la pleine mer.
+# Un seuil non atteint pour une pleine mer est indiqué comme "non atteint".
+thresholds_meters = [2.0, 2.5, 3.0]
 # Ne conserver que les créneaux de jour (intersection avec lever/coucher du soleil).
 daylight_only = true
 

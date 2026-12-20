@@ -14,12 +14,22 @@ def _ensure_parent(path: Path) -> None:
 def _group_by_label(windows: list[dict]) -> dict[str, list[dict]]:
     grouped: dict[str, list[dict]] = {}
     for w in windows:
-        grouped.setdefault(w["label"], []).append({
-            "debut": w["start"],
-            "fin": w["end"],
-            "haute": w["high"],
-        })
+        grouped.setdefault(w["label"], []).append(w)
     return grouped
+
+
+def _thresholds_payload(w: dict) -> list[dict]:
+    out = []
+    for t in w.get("thresholds", []):
+        out.append(
+            {
+                "m": t.get("m"),
+                "reached": bool(t.get("reached")),
+                "start": t.get("start_iso"),
+                "end": t.get("end_iso"),
+            }
+        )
+    return out
 
 
 def render_json(windows: list[dict], path: str | Path, *, indent: int = 2) -> Path:
@@ -29,9 +39,8 @@ def render_json(windows: list[dict], path: str | Path, *, indent: int = 2) -> Pa
         {
             "date": w["date"],
             "label": w["label"],
-            "start": w["start_iso"],
-            "end": w["end_iso"],
             "high": w["high_iso"],
+            "thresholds": _thresholds_payload(w),
         }
         for w in windows
     ]
@@ -49,25 +58,30 @@ def render_jsonc(windows: list[dict], path: str | Path, *, indent: int = 2,
     if now:
         lines.append(f"// Marées générées le {now}")
     harbor = meta.get("harbor")
-    threshold = meta.get("threshold_m")
+    thresholds = meta.get("thresholds_m")
     tz = meta.get("timezone")
     bits = []
     if harbor:
         bits.append(f"Port: {harbor}")
-    if threshold is not None:
-        bits.append(f"seuil: {threshold} m")
+    if thresholds:
+        vals = ", ".join(str(v) for v in thresholds)
+        bits.append(f"seuils: {vals} m")
     if tz:
         bits.append(f"fuseau: {tz}")
     if bits:
         lines.append("// " + " — ".join(bits))
-    lines.append("// Format: liste de créneaux (horodatages ISO 8601, heure locale)")
+    lines.append(
+        "// Format: créneaux par pleine mer, avec fenêtres par seuil (ISO 8601, heure locale)"
+    )
+    lines.append(
+        "// reached=false signifie que le seuil n'est pas atteint autour de cette pleine mer"
+    )
     payload = [
         {
             "date": w["date"],
             "label": w["label"],
-            "start": w["start_iso"],
-            "end": w["end_iso"],
             "high": w["high_iso"],
+            "thresholds": _thresholds_payload(w),
         }
         for w in windows
     ]

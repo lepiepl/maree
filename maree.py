@@ -38,13 +38,45 @@ def load_config(path: str | Path) -> dict:
     return data
 
 
-def _get(cfg: dict, *keys, default=None):
-    cur = cfg
-    for k in keys:
-        if not isinstance(cur, dict) or k not in cur:
-            return default
-        cur = cur[k]
-    return cur
+def _parse_thresholds(cli_thresholds: list[str] | None, tide: dict) -> list[float]:
+    raw: list[object] = []
+    if cli_thresholds:
+        for item in cli_thresholds:
+            for part in str(item).split(","):
+                part = part.strip()
+                if part:
+                    raw.append(part)
+    else:
+        if "thresholds_meters" in tide:
+            value = tide.get("thresholds_meters")
+            if isinstance(value, list):
+                raw.extend(value)
+            else:
+                raw.append(value)
+        elif "threshold_meters" in tide:
+            raw.append(tide.get("threshold_meters"))
+        else:
+            raw.extend([2.0, 2.5, 3.0])
+
+    thresholds: list[float] = []
+    for value in raw:
+        try:
+            threshold = float(value)
+        except Exception as exc:
+            raise ValueError(f"Seuil invalide: {value!r}") from exc
+        if threshold <= 0:
+            raise ValueError(f"Le seuil doit être > 0: {value!r}")
+        thresholds.append(threshold)
+
+    if not thresholds:
+        raise ValueError("Au moins un seuil doit être configuré")
+
+    # dédoublonnage en conservant un ordre stable (du plus bas au plus haut)
+    uniq: list[float] = []
+    for value in sorted(thresholds):
+        if not any(abs(value - existing) < 1e-9 for existing in uniq):
+            uniq.append(value)
+    return uniq
 
 
 def build_settings(cfg: dict, args: argparse.Namespace) -> dict:
@@ -69,9 +101,7 @@ def build_settings(cfg: dict, args: argparse.Namespace) -> dict:
     if not harbor:
         raise ValueError("shom.harbor est vide")
 
-    threshold = float(
-        args.threshold if args.threshold is not None else tide.get("threshold_meters", 2.0)
-    )
+    thresholds = _parse_thresholds(args.threshold, tide)
     tz_name = str(loc.get("timezone", "America/Cayenne"))
     # validation fuseau
     ZoneInfo(tz_name)
@@ -87,7 +117,7 @@ def build_settings(cfg: dict, args: argparse.Namespace) -> dict:
         "utc_offset": int(shom.get("utc_offset", -3)),
         "days": days,
         "start_date": start,
-        "threshold_m": threshold,
+        "thresholds_m": thresholds,
         "daylight_only": bool(tide.get("daylight_only", True)),
         "latitude": float(loc.get("latitude", 5.22)),
         "longitude": float(loc.get("longitude", -52.78)),
@@ -108,9 +138,10 @@ def run(settings: dict) -> list[Path]:
     utc_offset: int = settings["utc_offset"]
 
     if settings["debug"]:
+        th = ", ".join(str(v) for v in settings["thresholds_m"])
         print(
             f"[debug] port={harbor} start={start} days={days} "
-            f"utc={utc_offset} seuil={settings['threshold_m']}m"
+            f"utc={utc_offset} seuils=[{th}]m"
         )
 
     # Un appel pour les N jours (hauteurs toutes les 5 min) + un pour les pleines/basses mers.
@@ -130,7 +161,7 @@ def run(settings: dict) -> list[Path]:
     windows = compute_windows(
         day_points=levels,
         high_tides_by_day=hlt,
-        threshold=settings["threshold_m"],
+        thresholds=settings["thresholds_m"],
         tz_name=settings["timezone"],
         latitude=settings["latitude"],
         longitude=settings["longitude"],
@@ -140,13 +171,19 @@ def run(settings: dict) -> list[Path]:
 
     if settings["debug"]:
         for w in windows:
-            print(f"[debug] {w['date']} {w['start']}-{w['end']} HM={w['high']}")
+            parts = []
+            for t in w.get("thresholds", []):
+                if t.get("reached"):
+                    parts.append(f"{t['m']}m:{t['start']}-{t['end']}")
+                else:
+                    parts.append(f"{t['m']}m:non-atteint")
+            print(f"[debug] {w['date']} HM={w['high']} {' '.join(parts)}")
 
     tz = ZoneInfo(settings["timezone"])
     meta = {
         "generated_at": datetime.now(tz).isoformat(timespec="seconds"),
         "harbor": harbor,
-        "threshold_m": settings["threshold_m"],
+        "thresholds_m": settings["thresholds_m"],
         "timezone": settings["timezone"],
         "indent": settings["indent"],
     }
@@ -167,7 +204,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--date", help="Date de début YYYY-MM-DD (surcharge la config)")
     p.add_argument("--days", type=int, help="Nombre de jours (surcharge la config)")
     p.add_argument("--harbor", help="Identifiant du port SHOM (surcharge la config)")
-    p.add_argument("--threshold", type=float, help="Seuil en mètres (surcharge la config)")
+    p.add_argument(
+        "--threshold",
+        action="append",
+        help="Seuil en mètres (répéter l'option ou séparer par des virgules). Surcharge la config",
+    )
     p.add_argument("--debug", action="store_true", help="Mode verbeux")
     return p.parse_args(argv)
 

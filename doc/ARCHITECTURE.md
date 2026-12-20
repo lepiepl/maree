@@ -5,7 +5,7 @@
 Générer les **créneaux de navigation de jour** pour un port, à partir des prédictions
 de marée du SHOM. Un créneau est une plage horaire où :
 
-1. la hauteur d'eau est **≥ au seuil** configuré (par défaut 2,0 m) ;
+1. la hauteur d'eau est **≥ aux seuils** configurés (par défaut 2,0 / 2,5 / 3,0 m) ;
 2. la pleine mer (haute mer) du créneau est incluse ;
 3. (option) le créneau est limité au **jour** (intersection avec lever/coucher du soleil).
 
@@ -40,7 +40,7 @@ Sorties par défaut (voir `config.toml`) :
   jours, date de départ, fuseau, position, sorties.
 - **Sorties multiples** : une même exécution peut écrire plusieurs fichiers (ex. JSONC + HTML).
 - **Formats** :
-  - `jsonc` : JSON précédé de commentaires d'en-tête (port, seuil, fuseau, date de génération).
+  - `jsonc` : JSON précédé de commentaires d'en-tête (port, seuils, fuseau, date de génération).
   - `json` : même contenu, JSON pur.
   - `html` : rendu Jinja2 à partir de `templates/table.html` (+ copie de `output/style.css`).
 - **CLI** : surcharges ponctuelles (`--date`, `--days`, `--harbor`, `--threshold`, `--debug`).
@@ -92,7 +92,7 @@ config.toml + CLI
   tides.compute_windows()  (interpolation seuil + filtre soleil + pleine mer)
       │
       v
-  [ {date, label, start_iso, end_iso, high_iso, ...}, ... ]
+  [ {date, label, high_iso, thresholds:[{m,reached,start,end,...}]}, ... ]
       │
       v
   render.render_all()  ──> output/maree.jsonc
@@ -102,13 +102,16 @@ config.toml + CLI
 ### Détail du calcul d'un créneau
 
 1. **Hauteurs d'eau** : 288 points/jour (toutes les 5 min) récupérés en un appel par plage.
-2. **Franchissements** : on parcourt la série ; quand la hauteur croise le seuil, on calcule
+2. **Franchissements** : on parcourt la série ; quand la hauteur croise un seuil, on calcule
    l'instant par interpolation linéaire entre les deux points encadrants.
 3. **Fenêtres** : paires (montée au-dessus, redescente en dessous) → intervalles `>= seuil`.
+   Le seuil le plus bas définit la fenêtre de référence (filtre jour) autour de la pleine mer.
 4. **Pleine mer** : heure HLT `tide.high` tombant dans la fenêtre (sinon maximum local).
 5. **Jour** : si `daylight_only=true`, intersection avec `[lever, coucher]` calculé par `ephem`
    pour la latitude/longitude/fuseau configurés ; la pleine mer est réajustée au créneau final.
-6. **Sortie** : horodatages ISO 8601 avec fuseau (ex. `2026-12-21T09:10:00-03:00`), plus
+6. **Multi-seuils** : pour chaque seuil, on calcule la fenêtre `>= seuil` contenant la pleine mer.
+   Si la courbe n'atteint pas le seuil (`reached: false`), `start/end` sont `null` (pas d'erreur).
+7. **Sortie** : horodatages ISO 8601 avec fuseau (ex. `2026-12-21T09:10:00-03:00`), plus
    un libellé jour localisé.
 
 ### API SHOM utilisée
@@ -132,7 +135,8 @@ Voir `config.toml` commenté. Points clés :
 
 - `shom.harbor` : identifiant SHOM du port.
 - `shom.utc_offset` : décalage horaire des prédictions SHOM (entier).
-- `tide.threshold_meters` : seuil en mètres.
+- `tide.thresholds_meters` : liste de seuils en mètres (du plus large au plus resserré).
+  `threshold_meters` (scalaire, ancien nom) reste accepté.
 - `tide.daylight_only` : filtre lever/coucher du soleil.
 - `location.*` : position/fuseau pour le calcul solaire (IANA, ex. `America/Cayenne`).
 - `[[outputs]]` : liste de sorties ; chaque entrée a `format` + `file` (+ options HTML).

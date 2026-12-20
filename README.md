@@ -6,9 +6,12 @@ Génère les **créneaux de navigation de jour** pour un port à partir des pré
 officielles du [SHOM](https://maree.shom.fr).
 
 Un créneau retenu correspond à une plage où :
-- la hauteur d'eau est **≥ au seuil** configuré (par défaut 2,0 m) ;
+- la hauteur d'eau est **≥ aux seuils** configurés (par défaut 2,0 / 2,5 / 3,0 m) ;
 - la **pleine mer** du créneau est incluse ;
 - le créneau est de **jour** (intersection avec le lever/coucher du soleil, optionnel).
+
+Chaque seuil est évalué autour de la pleine mer : il peut être **atteint** (fenêtre horaire)
+ou **non atteint** (quand la courbe ne croise pas ce seuil).
 
 Les données sont lues directement via l'API publique de `maree.shom.fr` (pas de
 navigateur, pas d'OCR). Le seuil est calculé par interpolation sur les hauteurs d'eau
@@ -51,7 +54,7 @@ Les options surchargent ponctuellement la configuration, sans modifier `config.t
 
 .venv/bin/python maree.py --config config.toml
 .venv/bin/python maree.py --date 2026-12-20 --days 7
-.venv/bin/python maree.py --harbor ILES_DU_SALUT --threshold 2.0
+.venv/bin/python maree.py --harbor ILES_DU_SALUT --threshold 2.0 --threshold 2.5 --threshold 3.0
 .venv/bin/python maree.py --debug
 ```
 
@@ -61,7 +64,7 @@ Les options surchargent ponctuellement la configuration, sans modifier `config.t
 | `--date` | Date de début `YYYY-MM-DD` (défaut : aujourd'hui) |
 | `--days` | Nombre de jours à générer |
 | `--harbor` | Identifiant du port SHOM |
-| `--threshold` | Seuil de hauteur d'eau en mètres |
+| `--threshold` | Seuil(s) en mètres (option répétable ou valeurs séparées par des virgules) |
 | `--debug` | Affiche le détail du calcul (requêtes, points, créneaux) |
 
 ## Configuration
@@ -78,7 +81,8 @@ days = 10
 start_date = ""             # vide = aujourd'hui, sinon "YYYY-MM-DD"
 
 [tide]
-threshold_meters = 2.0      # hauteur d'eau minimale (m)
+# seuils (m), du plus large au plus resserré
+thresholds_meters = [2.0, 2.5, 3.0]
 daylight_only = true        # ne garder que les créneaux de jour
 
 [location]
@@ -120,11 +124,17 @@ Structure d'un créneau (JSON/JSONC) :
 {
   "date": "2026-12-21",
   "label": "Lundi 21 décembre",
-  "start": "2026-12-21T09:10:00-03:00",
-  "end": "2026-12-21T13:05:00-03:00",
-  "high": "2026-12-21T11:08:00-03:00"
+  "high": "2026-12-21T11:08:00-03:00",
+  "thresholds": [
+    { "m": 2.0, "reached": true,  "start": "2026-12-21T09:10:00-03:00", "end": "2026-12-21T13:05:00-03:00" },
+    { "m": 2.5, "reached": true,  "start": "2026-12-21T09:40:00-03:00", "end": "2026-12-21T12:30:00-03:00" },
+    { "m": 3.0, "reached": false, "start": null, "end": null }
+  ]
 }
 ```
+
+`reached: false` (avec `start`/`end` à `null`) signifie que la courbe de marée n'a pas
+atteint ce seuil autour de cette pleine mer.
 
 ## Tests
 
