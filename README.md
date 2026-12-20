@@ -1,5 +1,7 @@
 # Marée
 
+[![Tests](https://github.com/lepiepl/maree/actions/workflows/tests.yml/badge.svg?branch=master)](https://github.com/lepiepl/maree/actions/workflows/tests.yml)
+
 Génère les **créneaux de navigation de jour** pour un port à partir des prédictions
 officielles du [SHOM](https://maree.shom.fr).
 
