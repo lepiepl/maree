@@ -10,16 +10,27 @@
         <table>
             {% for date, creneaux in data.items() %}
             <tbody>
-                    <tr class="date"><td colspan="3">{{ date }}</td></tr>
-                    {% for creneau in creneaux %}
-                        <tr>
-                            <td>Créneau: {{ creneau.debut }} - {{ creneau.fin }}</td>
-                            <td>HM: {{ creneau.haute }}</td>
+                <tr class="date"><td colspan="3">{{ date }}</td></tr>
+                {% for creneau in creneaux %}
+                    <tr class="high-tide">
+                        <td colspan="3">Pleine mer (HM): {{ creneau.high or "—" }}</td>
+                    </tr>
+                    {% for t in creneau.thresholds %}
+                        <tr class="threshold {% if not t.reached %}not-reached{% endif %}">
+                            <td>Seuil {{ t.m }} m</td>
+                            {% if t.reached %}
+                                <td>Créneau: {{ t.start }} - {{ t.end }}</td>
+                                <td>atteint</td>
+                            {% else %}
+                                <td>Non atteint</td>
+                                <td>—</td>
+                            {% endif %}
                         </tr>
                     {% endfor %}
-                </tbody>
+                {% endfor %}
+            </tbody>
             {% endfor %}
-            </table>
+        </table>
     </div>
 </body>
 </html>
