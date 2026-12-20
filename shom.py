@@ -173,7 +173,8 @@ class ShomClient:
                        days: int) -> dict[str, list[dict[str, Any]]]:
         """Retourne les pleines/basses mers (HLT) par jour.
 
-        Chaque entrée: {"type": "tide.high"|"tide.low", "time": "HH:MM", "height_m": float|None, "coef": int|None}
+        Chaque entrée: {"type": "tide.high"|"tide.low", "time": "HH:MM",
+        "height_m": float|None, "coef": int|None}
         """
         token = self._ensure_token()
         data = self._request("GET", "/spm/hlt", params={

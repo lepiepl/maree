@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -21,7 +21,6 @@ except Exception:  # pragma: no cover
 from render import render_all
 from shom import ShomClient, ShomError
 from tides import compute_windows
-
 
 DEFAULT_CONFIG = "config.toml"
 
@@ -70,7 +69,9 @@ def build_settings(cfg: dict, args: argparse.Namespace) -> dict:
     if not harbor:
         raise ValueError("shom.harbor est vide")
 
-    threshold = float(args.threshold if args.threshold is not None else tide.get("threshold_meters", 2.0))
+    threshold = float(
+        args.threshold if args.threshold is not None else tide.get("threshold_meters", 2.0)
+    )
     tz_name = str(loc.get("timezone", "America/Cayenne"))
     # validation fuseau
     ZoneInfo(tz_name)
@@ -107,7 +108,10 @@ def run(settings: dict) -> list[Path]:
     utc_offset: int = settings["utc_offset"]
 
     if settings["debug"]:
-        print(f"[debug] port={harbor} start={start} days={days} utc={utc_offset} seuil={settings['threshold_m']}m")
+        print(
+            f"[debug] port={harbor} start={start} days={days} "
+            f"utc={utc_offset} seuil={settings['threshold_m']}m"
+        )
 
     # Un appel pour les N jours (hauteurs toutes les 5 min) + un pour les pleines/basses mers.
     levels = client.water_levels_5min(harbor, start, utc_offset, days)
@@ -151,8 +155,15 @@ def run(settings: dict) -> list[Path]:
 
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
-    p = argparse.ArgumentParser(description="Génère les créneaux de marée (SHOM) en JSONC/JSON/HTML.")
-    p.add_argument("--config", "-c", default=DEFAULT_CONFIG, help=f"Fichier de configuration TOML (défaut: {DEFAULT_CONFIG})")
+    p = argparse.ArgumentParser(
+        description="Génère les créneaux de marée (SHOM) en JSONC/JSON/HTML."
+    )
+    p.add_argument(
+        "--config",
+        "-c",
+        default=DEFAULT_CONFIG,
+        help=f"Fichier de configuration TOML (défaut: {DEFAULT_CONFIG})",
+    )
     p.add_argument("--date", help="Date de début YYYY-MM-DD (surcharge la config)")
     p.add_argument("--days", type=int, help="Nombre de jours (surcharge la config)")
     p.add_argument("--harbor", help="Identifiant du port SHOM (surcharge la config)")

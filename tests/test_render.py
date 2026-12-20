@@ -5,7 +5,6 @@ from pathlib import Path
 
 from render import render_html, render_json, render_jsonc
 
-
 WINDOWS = [
     {
         "date": "2026-12-21",

@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
-from typing import Iterable
 from zoneinfo import ZoneInfo
 
 
@@ -60,9 +59,11 @@ def threshold_crossings(points: list[tuple[datetime, float]], threshold: float) 
     prev_t, prev_v = points[0]
     for cur_t, cur_v in points[1:]:
         if prev_v < threshold <= cur_v:
-            crossings.append(Crossing(at=_lerp_time(prev_t, prev_v, cur_t, cur_v, threshold), kind="rising"))
+            at = _lerp_time(prev_t, prev_v, cur_t, cur_v, threshold)
+            crossings.append(Crossing(at=at, kind="rising"))
         elif prev_v >= threshold > cur_v:
-            crossings.append(Crossing(at=_lerp_time(prev_t, prev_v, cur_t, cur_v, threshold), kind="falling"))
+            at = _lerp_time(prev_t, prev_v, cur_t, cur_v, threshold)
+            crossings.append(Crossing(at=at, kind="falling"))
         prev_t, prev_v = cur_t, cur_v
     return crossings
 
@@ -96,7 +97,9 @@ def windows_above_threshold(points: list[tuple[datetime, float]], threshold: flo
     return windows
 
 
-def intersection(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime) -> tuple[datetime, datetime] | None:
+def intersection(
+    a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime
+) -> tuple[datetime, datetime] | None:
     start = max(a_start, b_start)
     end = min(a_end, b_end)
     if start <= end:
@@ -128,7 +131,9 @@ def high_tides_in_window(window: Window, points: list[tuple[datetime, float]]) -
     return highs
 
 
-def sunrise_sunset(day: date, latitude: float, longitude: float, tz_name: str) -> tuple[datetime, datetime] | None:
+def sunrise_sunset(
+    day: date, latitude: float, longitude: float, tz_name: str
+) -> tuple[datetime, datetime] | None:
     """Lever/coucher du soleil en heure locale (aware). Retourne None si non défini."""
     try:
         import ephem  # type: ignore
@@ -177,7 +182,7 @@ def _format_day_label(day: date, locale_name: str | None) -> str:
         if loc:
             try:
                 locale_mod.setlocale(locale_mod.LC_TIME, loc)
-            except locale.Error:
+            except locale_mod.Error:
                 # fallback: laisser la locale courante
                 pass
         label = day.strftime("%A %d %B")
@@ -265,8 +270,8 @@ def compute_windows(
                     start, end = inter
                 # la pleine mer doit être dans le créneau final
                 if high is not None and not (start <= high <= end):
-                    # si la pleine mer est hors créneau jour, on garde quand même le créneau
-                    # mais on ne force pas la haute; on prend la haute la plus proche dans le créneau
+                    # si la pleine mer est hors créneau jour, on garde le créneau
+                    # mais on prend la haute la plus proche dans le créneau
                     in_slot = [h for h in api_highs if start <= h <= end]
                     if in_slot:
                         high = in_slot[0]

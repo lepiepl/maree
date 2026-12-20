@@ -3,10 +3,8 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import datetime
 from pathlib import Path
 from typing import Any
-from zoneinfo import ZoneInfo
 
 
 def _ensure_parent(path: Path) -> None:
@@ -104,7 +102,9 @@ def render_html(windows: list[dict], path: str | Path, *, template: str | Path,
     return path
 
 
-def render_all(windows: list[dict], outputs: list[dict], *, meta: dict[str, Any] | None = None) -> list[Path]:
+def render_all(
+    windows: list[dict], outputs: list[dict], *, meta: dict[str, Any] | None = None
+) -> list[Path]:
     written: list[Path] = []
     for out in outputs:
         fmt = (out.get("format") or "").lower().strip()
@@ -112,7 +112,9 @@ def render_all(windows: list[dict], outputs: list[dict], *, meta: dict[str, Any]
         if not fmt or not file:
             raise ValueError(f"Sortie invalide (format/file requis): {out!r}")
         if fmt == "json":
-            written.append(render_json(windows, file, indent=int(out.get("indent", meta.get("indent", 2) if meta else 2))))
+            default_indent = meta.get("indent", 2) if meta else 2
+            indent = int(out.get("indent", default_indent))
+            written.append(render_json(windows, file, indent=indent))
         elif fmt == "jsonc":
             indent = int(out.get("indent", meta.get("indent", 2) if meta else 2))
             written.append(render_jsonc(windows, file, indent=indent, meta=meta))

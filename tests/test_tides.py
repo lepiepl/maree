@@ -11,7 +11,6 @@ from tides import (
     windows_above_threshold,
 )
 
-
 TZ = ZoneInfo("America/Cayenne")
 
 

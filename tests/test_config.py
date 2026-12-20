@@ -2,7 +2,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from maree import load_config, build_settings, parse_args
+from maree import build_settings, load_config, parse_args
 
 
 class TestConfig(unittest.TestCase):

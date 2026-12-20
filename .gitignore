@@ -5,6 +5,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+.ruff_cache/
 
 # sorties générées
 output/*.html

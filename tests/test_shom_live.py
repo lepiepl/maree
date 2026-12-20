@@ -15,7 +15,6 @@ from datetime import date
 
 from shom import ShomClient, ShomError
 
-
 HARBOR = "ILES_DU_SALUT"
 DAY = date(2026, 6, 15)  # date fixe pour des prédictions stables
 UTC_OFFSET = -3
