@@ -37,7 +37,7 @@ file = "output/maree.jsonc"
 
 [[outputs]]
 format = "html"
-file = "output/maree.html"
+file = "output/index.html"
 template = "templates/table.html" # utilisé seulement pour le format html
 copy_css = true                    # copie output/style.css à côté du HTML
 

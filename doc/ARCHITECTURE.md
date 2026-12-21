@@ -23,7 +23,7 @@ python3 maree.py --harbor ILES_DU_SALUT --threshold 2.0
 
 Sorties par défaut (voir `config.toml`) :
 - `output/maree.jsonc` (commenté, lisible par un humain)
-- `output/maree.html`  (tableau, utilise `output/style.css`)
+- `output/index.html` (tableau, utilise `output/style.css` ; compatible GitHub Pages)
 
 ## Fonctionnalités
 
@@ -96,7 +96,7 @@ config.toml + CLI
       │
       v
   render.render_all()  ──> output/maree.jsonc
-                      ──> output/maree.html (+ style.css)
+                      ──> output/index.html (+ style.css)
 ```
 
 ### Détail du calcul d'un créneau
