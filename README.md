@@ -43,7 +43,7 @@ Lancer avec la configuration par défaut (`config.toml`) :
 
 Sorties générées (par défaut) :
 - `output/maree.jsonc` — créneaux au format JSONC (horodatages ISO 8601, commenté)
-- `output/maree.html` — tableau HTML (avec `output/style.css`)
+- `output/index.html` — tableau HTML (avec `output/style.css`), prêt pour GitHub Pages
 
 ### Options en ligne de commande
 
@@ -98,7 +98,7 @@ file = "output/maree.jsonc"
 
 [[outputs]]
 format = "html"
-file = "output/maree.html"
+file = "output/index.html"
 template = "templates/table.html"
 copy_css = true
 ```

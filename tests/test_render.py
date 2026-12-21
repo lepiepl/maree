@@ -101,7 +101,7 @@ class TestRenderHtml(unittest.TestCase):
 </body></html>""",
                 encoding="utf-8",
             )
-            out = root / "maree.html"
+            out = root / "index.html"
             render_html(
                 WINDOWS,
                 out,
@@ -122,7 +122,7 @@ class TestRenderHtml(unittest.TestCase):
     def test_html_timeline_template_renders(self):
         # smoke test with the real template
         with tempfile.TemporaryDirectory() as d:
-            out = Path(d) / "maree.html"
+            out = Path(d) / "index.html"
             render_html(
                 WINDOWS,
                 out,
