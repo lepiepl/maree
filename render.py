@@ -65,13 +65,7 @@ def _build_timeline_window(w: dict) -> dict:
     else:
         range_start = range_end = None
 
-    # add small padding
-    if range_start and range_end and range_end > range_start:
-        from datetime import timedelta
-
-        pad = timedelta(minutes=20)
-        range_start = range_start - pad
-        range_end = range_end + pad
+    # no extra padding: keep the timeline tight to actual windows
 
     total_seconds = (range_end - range_start).total_seconds() if range_start and range_end else 0
 
@@ -86,12 +80,20 @@ def _build_timeline_window(w: dict) -> dict:
     for idx, t in enumerate(thresholds):
         start = _parse_iso(t.get("start_iso"))
         end = _parse_iso(t.get("end_iso"))
+        start_s = _fmt_hm(start) if t.get("reached") else None
+        end_s = _fmt_hm(end) if t.get("reached") else None
+        quality = _quality(idx, total)
+        if t.get("reached"):
+            label = f"{t.get('m')}m {quality} {start_s}–{end_s}"
+        else:
+            label = f"{t.get('m')}m non atteint"
         item = {
             "m": t.get("m"),
             "reached": bool(t.get("reached")),
-            "start": _fmt_hm(start) if t.get("reached") else None,
-            "end": _fmt_hm(end) if t.get("reached") else None,
-            "quality": _quality(idx, total),
+            "start": start_s,
+            "end": end_s,
+            "label": label,
+            "quality": quality,
             "level_class": _level_class(idx, total),
             "left_pct": pct(start),
             "width_pct": max(0.0, pct(end) - pct(start)),

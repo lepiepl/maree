@@ -136,9 +136,16 @@ class TestRenderHtml(unittest.TestCase):
             )
             html = out.read_text(encoding="utf-8")
             self.assertIn("Créneaux de navigation", html)
-            self.assertIn("Pleine mer", html)
-            self.assertIn("Non atteint", html)
+            self.assertIn("non atteint", html)
             self.assertIn("timeline-track", html)
+            # HM rappelé à côté de la date
             self.assertIn("HM 11:08", html)
+            # heures de seuil de part et d'autre des barres
+            self.assertIn("t-start", html)
+            self.assertIn("t-end", html)
+            self.assertIn("09:10", html)
+            self.assertIn("13:05", html)
+            self.assertIn("navigable", html)
+            self.assertIn("optimal", html)
 if __name__ == "__main__":
     unittest.main()
