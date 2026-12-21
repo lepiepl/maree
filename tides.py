@@ -220,6 +220,103 @@ def _window_for_high(
     return None
 
 
+def _clip_window(window: Window, start: datetime, end: datetime) -> Window | None:
+    s = max(window.start, start)
+    e = min(window.end, end)
+    if s <= e:
+        return Window(start=s, end=e)
+    return None
+
+
+def _flatten_points(
+    day_points: dict[str, list[tuple[str, float]]], tz: ZoneInfo
+) -> list[tuple[datetime, float]]:
+    """Aplati les points jour->hauteurs en une série continue triée."""
+    flat: list[tuple[datetime, float]] = []
+    for day_key in sorted(day_points.keys()):
+        try:
+            day = date.fromisoformat(day_key)
+        except Exception:
+            continue
+        for t_str, h in day_points[day_key]:
+            try:
+                flat.append((parse_time(day, str(t_str), tz), float(h)))
+            except Exception:
+                continue
+    flat.sort(key=lambda x: x[0])
+    # dédoublonnage sur l'instant (conserve la dernière valeur)
+    dedup: list[tuple[datetime, float]] = []
+    for t, v in flat:
+        if dedup and dedup[-1][0] == t:
+            dedup[-1] = (t, v)
+        else:
+            dedup.append((t, v))
+    return dedup
+
+
+def _collect_highs(
+    high_tides_by_day: dict[str, list[dict]] | None, tz: ZoneInfo
+) -> list[datetime]:
+    highs: list[datetime] = []
+    for day_key in sorted((high_tides_by_day or {}).keys()):
+        try:
+            day = date.fromisoformat(day_key)
+        except Exception:
+            continue
+        for item in (high_tides_by_day or {}).get(day_key, []):
+            if item.get("type") == "tide.high" and item.get("time"):
+                try:
+                    highs.append(parse_time(day, str(item["time"]), tz))
+                except Exception:
+                    pass
+    highs.sort()
+    # dédoublonnage
+    uniq: list[datetime] = []
+    for h in highs:
+        if not uniq or uniq[-1] != h:
+            uniq.append(h)
+    return uniq
+
+
+def _daylight_window(
+    high: datetime | None, start: datetime, end: datetime,
+    latitude: float, longitude: float, tz_name: str,
+) -> tuple[datetime, datetime] | None:
+    """Intersection du créneau avec le jour (lever/coucher) autour de la pleine mer.
+
+    Gère les fenêtres qui chevauchent minuit en essayant le jour de la pleine mer
+    et, si besoin, les jours adjacents couverts par la fenêtre.
+    """
+    anchor = (high or start).astimezone(ZoneInfo(tz_name))
+    candidate_days = [anchor.date()]
+    start_day = start.astimezone(ZoneInfo(tz_name)).date()
+    end_day = end.astimezone(ZoneInfo(tz_name)).date()
+    for d in (start_day, end_day):
+        if d not in candidate_days:
+            candidate_days.append(d)
+    # aussi la veille du start si proche de minuit
+    prev = start_day - timedelta(days=1)
+    if prev not in candidate_days:
+        candidate_days.append(prev)
+
+    best: tuple[datetime, datetime] | None = None
+    for day in candidate_days:
+        sun = sunrise_sunset(day, latitude, longitude, tz_name)
+        if sun is None:
+            continue
+        inter = intersection(start, end, sun[0], sun[1])
+        if inter is None:
+            continue
+        # garder l'intersection qui contient la pleine mer, sinon la plus large
+        if high is not None and inter[0] <= high <= inter[1]:
+            return inter
+        if best is None or (inter[1] - inter[0]) > (best[1] - best[0]):
+            best = inter
+    # si aucune ne contient la HM, retourner la meilleure intersection (la HM
+    # sera recadrée sur le créneau par l'appelant) ou None.
+    return best
+
+
 def compute_windows(
     *,
     day_points: dict[str, list[tuple[str, float]]],
@@ -238,6 +335,8 @@ def compute_windows(
       {date, label, high, high_iso, thresholds: [{m, reached, start, end, start_iso, end_iso}]}
 
     - Les créneaux sont ancrés sur les pleines mers (HLT, sinon maxima locaux).
+    - Le calcul se fait sur une timeline continue (tous les jours aplatis) pour
+      ne pas couper les fenêtres qui traversent minuit.
     - Le seuil le plus bas définit la fenêtre de référence (et le filtre jour).
     - Pour chaque seuil, on calcule la fenêtre >= seuil contenant la pleine mer.
       Si le seuil n'est pas atteint autour de cette pleine mer: reached=False et horaires None.
@@ -250,110 +349,99 @@ def compute_windows(
     reference_threshold = threshold_values[0]
 
     tz = ZoneInfo(tz_name)
+    points = _flatten_points(day_points, tz)
+    if not points:
+        return []
+
+    api_highs = _collect_highs(high_tides_by_day, tz)
+    # fallback global si aucune HLT fournie
+    if not api_highs:
+        api_highs = [t for t, _ in local_maxima(points)]
+
+    wins = windows_above_threshold(points, reference_threshold)
     results: list[dict] = []
 
-    for day_key in sorted(day_points.keys()):
-        rows = day_points[day_key]
-        points: list[tuple[datetime, float]] = []
-        day = date.fromisoformat(day_key)
-        for t_str, h in rows:
-            try:
-                points.append((parse_time(day, t_str, tz), float(h)))
-            except Exception:
+    for w in wins:
+        # garder les fenêtres qui contiennent une pleine mer (ou à défaut toutes)
+        highs_in = [h for h in api_highs if w.start <= h <= w.end]
+        if not highs_in:
+            # fenêtre tronquée au bord de la plage de données (pas de HLT connu dedans)
+            # -> on ignore pour éviter une HM fantôme au bord (00:00 / fin de série)
+            at_start_edge = w.start == points[0][0]
+            at_end_edge = w.end == points[-1][0]
+            if at_start_edge or at_end_edge:
                 continue
-        points.sort(key=lambda x: x[0])
-        if not points:
-            continue
+            # pas de pleine mer cataloguée dans la fenêtre : on prend le max local
+            highs_in = high_tides_in_window(w, points)
 
-        wins = windows_above_threshold(points, reference_threshold)
+        # s'il y a plusieurs pleines mers dans la même fenêtre (rare), on duplique
+        if not highs_in:
+            highs_in = [None]  # type: ignore[list-item]
 
-        # index des pleines mers fournies par l'API (plus fiable que les maxima locaux)
-        api_highs: list[datetime] = []
-        for item in (high_tides_by_day or {}).get(day_key, []):
-            if item.get("type") == "tide.high" and item.get("time"):
-                try:
-                    api_highs.append(parse_time(day, str(item["time"]), tz))
-                except Exception:
-                    pass
+        for high in highs_in:
+            start, end = w.start, w.end
+            if daylight_only:
+                inter = _daylight_window(high, start, end, latitude, longitude, tz_name)
+                if inter is None:
+                    continue
+                start, end = inter
 
-        # Si on n'a pas de HLT, on déduit des maxima locaux
-        if not api_highs:
-            api_highs = [t for t, _ in local_maxima(points)]
+            # la pleine mer doit être dans le créneau final
+            if high is not None and not (start <= high <= end):
+                in_slot = [h for h in api_highs if start <= h <= end]
+                if in_slot:
+                    high = in_slot[0]
+                else:
+                    local = [(t, v) for t, v in points if start <= t <= end]
+                    high = max(local, key=lambda x: x[1])[0] if local else high
 
-        sun = sunrise_sunset(day, latitude, longitude, tz_name) if daylight_only else None
+            slot_points = [(t, v) for t, v in points if start <= t <= end]
+            thresholds_out: list[dict] = []
+            for threshold_m in threshold_values:
+                slot_window = (
+                    _window_for_high(points, threshold_m, high)
+                    if high is not None
+                    else None
+                )
+                if slot_window is None and high is None and slot_points:
+                    # pas de pleine mer identifiée: prendre la fenêtre du seuil sur le slot
+                    slot_wins = windows_above_threshold(slot_points, threshold_m)
+                    slot_window = slot_wins[0] if slot_wins else None
 
-        for w in wins:
-            # garder les fenêtres qui contiennent une pleine mer (ou à défaut toutes)
-            highs_in = [h for h in api_highs if w.start <= h <= w.end]
-            if not highs_in:
-                # pas de pleine mer cataloguée dans la fenêtre : on prend le max local
-                highs_in = high_tides_in_window(w, points)
+                # borner au créneau de référence (ex: fenêtre jour) pour cohérence
+                if slot_window is not None:
+                    slot_window = _clip_window(slot_window, start, end)
 
-            # s'il y a plusieurs pleines mers dans la même fenêtre (rare), on duplique
-            if not highs_in:
-                highs_in = [None]  # type: ignore[list-item]
-
-            for high in highs_in:
-                start, end = w.start, w.end
-                if daylight_only:
-                    if sun is None:
-                        continue
-                    inter = intersection(start, end, sun[0], sun[1])
-                    if inter is None:
-                        continue
-                    start, end = inter
-                # la pleine mer doit être dans le créneau final
-                if high is not None and not (start <= high <= end):
-                    # si la pleine mer est hors créneau jour, on garde le créneau
-                    # mais on prend la haute la plus proche dans le créneau
-                    in_slot = [h for h in api_highs if start <= h <= end]
-                    if in_slot:
-                        high = in_slot[0]
-                    else:
-                        # recalculer un max local dans le créneau
-                        local = [(t, v) for t, v in points if start <= t <= end]
-                        high = max(local, key=lambda x: x[1])[0] if local else high
-
-                slot_points = [(t, v) for t, v in points if start <= t <= end]
-                thresholds_out: list[dict] = []
-                for threshold_m in threshold_values:
-                    slot_window = (
-                        _window_for_high(slot_points, threshold_m, high)
-                        if high is not None
-                        else None
-                    )
-                    if slot_window is None and high is None and slot_points:
-                        # pas de pleine mer identifiée: prendre la fenêtre du seuil sur le slot
-                        slot_wins = windows_above_threshold(slot_points, threshold_m)
-                        slot_window = slot_wins[0] if slot_wins else None
-
-                    reached = slot_window is not None
-                    thresholds_out.append(
-                        {
-                            "m": threshold_m,
-                            "reached": reached,
-                            "start": slot_window.start.strftime("%H:%M") if slot_window else None,
-                            "end": slot_window.end.strftime("%H:%M") if slot_window else None,
-                            "start_iso": slot_window.start.isoformat() if slot_window else None,
-                            "end_iso": slot_window.end.isoformat() if slot_window else None,
-                        }
-                    )
-
-                results.append(
+                reached = slot_window is not None
+                thresholds_out.append(
                     {
-                        "date": day_key,
-                        "label": _format_day_label(day, locale_name),
-                        "high": high.strftime("%H:%M") if high else None,
-                        "high_iso": high.isoformat() if high else None,
-                        "thresholds": thresholds_out,
+                        "m": threshold_m,
+                        "reached": reached,
+                        "start": slot_window.start.strftime("%H:%M") if slot_window else None,
+                        "end": slot_window.end.strftime("%H:%M") if slot_window else None,
+                        "start_iso": slot_window.start.isoformat() if slot_window else None,
+                        "end_iso": slot_window.end.isoformat() if slot_window else None,
                     }
                 )
 
-    # dédoublonner (peut arriver si la fenêtre touche deux jours/itérations)
+            # date/label ancrés sur la pleine mer (sinon début du créneau)
+            anchor = high or start
+            day = anchor.astimezone(tz).date()
+            results.append(
+                {
+                    "date": day.isoformat(),
+                    "label": _format_day_label(day, locale_name),
+                    "high": high.strftime("%H:%M") if high else None,
+                    "high_iso": high.isoformat() if high else None,
+                    "thresholds": thresholds_out,
+                }
+            )
+
+    # dédoublonner (défensif)
     seen: set[tuple[str, str]] = set()
     uniq: list[dict] = []
     for r in results:
-        key = (r["date"], r["high_iso"] or "")
+        key = (r["date"], r["high_iso"] or f"{r['thresholds'][0]['start_iso']}")
         if key in seen:
             continue
         seen.add(key)

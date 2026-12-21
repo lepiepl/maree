@@ -280,6 +280,90 @@ class TestComputeWindows(unittest.TestCase):
         )
         self.assertEqual(res, [])
 
+    def test_high_tide_just_after_midnight_not_split(self):
+        # HM réelle à 00:30 le 21, fenêtre >=2m commence la veille (~22:30)
+        # et finit le 21 (~02:30). L'ancien calcul par-jour créait un faux
+        # créneau "HM 00:00" le 20 et tronquait le 21.
+        def h20(h, m):
+            t = h + m / 60
+            return 1.0 + 2.0 * max(0.0, 1.0 - abs(t - 23.5) / 2.5)
+
+        def h21(h, m):
+            t = h + m / 60
+            return 1.0 + 2.0 * max(0.0, 1.0 - abs(t - 0.5) / 2.5)
+
+        day_points = {
+            "2026-12-20": [(f"{h:02d}:{m:02d}:00", round(h20(h, m), 3))
+                           for h in range(24) for m in (0, 30)],
+            "2026-12-21": [(f"{h:02d}:{m:02d}:00", round(h21(h, m), 3))
+                           for h in range(24) for m in (0, 30)],
+        }
+        hlt = {
+            "2026-12-20": [],
+            "2026-12-21": [{"type": "tide.high", "time": "00:30", "height_m": 3.0, "coef": 80}],
+        }
+        res = compute_windows(
+            day_points=day_points,
+            high_tides_by_day=hlt,
+            threshold=2.0,
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+        )
+        # Une seule HM réelle, ancrée le 21 (pas de fantôme 00:00 le 20)
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["date"], "2026-12-21")
+        self.assertEqual(res[0]["high"], "00:30")
+        t = res[0]["thresholds"][0]
+        self.assertTrue(t["reached"])
+        # la fenêtre doit remonter la veille, pas être tronquée à minuit
+        self.assertTrue(t["start_iso"].startswith("2026-12-20T"))
+        self.assertTrue(t["end_iso"].startswith("2026-12-21T"))
+        self.assertEqual(t["start"], "22:15")
+        self.assertEqual(t["end"], "01:45")
+
+    def test_high_tide_just_before_midnight_not_split(self):
+        # HM réelle à 23:30 le 20, fenêtre finit le 21.
+        def h20(h, m):
+            t = h + m / 60
+            return 1.0 + 2.0 * max(0.0, 1.0 - abs(t - 23.5) / 2.5)
+
+        def h21(h, m):
+            t = h + m / 60
+            return 1.0 + 2.0 * max(0.0, 1.0 - abs(t - 0.5) / 2.5)
+
+        day_points = {
+            "2026-12-20": [(f"{h:02d}:{m:02d}:00", round(h20(h, m), 3))
+                           for h in range(24) for m in (0, 30)],
+            "2026-12-21": [(f"{h:02d}:{m:02d}:00", round(h21(h, m), 3))
+                           for h in range(24) for m in (0, 30)],
+        }
+        hlt = {
+            "2026-12-20": [{"type": "tide.high", "time": "23:30", "height_m": 3.0, "coef": 80}],
+            "2026-12-21": [],
+        }
+        res = compute_windows(
+            day_points=day_points,
+            high_tides_by_day=hlt,
+            threshold=2.0,
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+        )
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["date"], "2026-12-20")
+        self.assertEqual(res[0]["high"], "23:30")
+        t = res[0]["thresholds"][0]
+        self.assertTrue(t["reached"])
+        # la fenêtre doit se poursuivre le lendemain, pas tronquée à 23:30
+        self.assertTrue(t["start_iso"].startswith("2026-12-20T"))
+        self.assertTrue(t["end_iso"].startswith("2026-12-21T"))
+        self.assertEqual(t["start"], "22:15")
+        self.assertEqual(t["end"], "01:45")
+
+
 
 if __name__ == "__main__":
     unittest.main()
