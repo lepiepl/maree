@@ -1,36 +1,109 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>Marée</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Marée - créneaux de navigation</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <table>
-            {% for date, creneaux in data.items() %}
-            <tbody>
-                <tr class="date"><td colspan="3">{{ date }}</td></tr>
-                {% for creneau in creneaux %}
-                    <tr class="high-tide">
-                        <td colspan="3">Pleine mer (HM): {{ creneau.high or "—" }}</td>
-                    </tr>
-                    {% for t in creneau.thresholds %}
-                        <tr class="threshold {% if not t.reached %}not-reached{% endif %}">
-                            <td>Seuil {{ t.m }} m</td>
-                            {% if t.reached %}
-                                <td>Créneau: {{ t.start }} - {{ t.end }}</td>
-                                <td>atteint</td>
-                            {% else %}
-                                <td>Non atteint</td>
-                                <td>—</td>
-                            {% endif %}
-                        </tr>
-                    {% endfor %}
+    <main class="page">
+        <header class="header">
+            <p class="eyebrow">Prévisions SHOM</p>
+            <h1>Créneaux de navigation</h1>
+            <p class="subtitle">
+                {% if meta.harbor %}<span class="meta-pill">{{ meta.harbor }}</span>{% endif %}
+                {% if meta.timezone %}<span class="meta-pill">Fuseau {{ meta.timezone }}</span>{% endif %}
+                {% if meta.generated_at %}<span class="meta-pill">Généré le {{ meta.generated_at }}</span>{% endif %}
+            </p>
+            <p class="hint">Plus le seuil est élevé, plus la navigation est confortable. La barre la plus foncée indique la meilleure fenêtre.</p>
+
+            {% if legend %}
+            <div class="legend" aria-label="Légende des seuils">
+                {% for item in legend %}
+                <span class="legend-item">
+                    <span class="dot {{ item.level_class }}"></span>
+                    <span class="legend-label"><strong>{{ item.m }} m</strong> {{ item.quality }}</span>
+                </span>
                 {% endfor %}
-            </tbody>
+                <span class="legend-item">
+                    <span class="dot dot-none"></span>
+                    <span class="legend-label">non atteint</span>
+                </span>
+            </div>
+            {% endif %}
+        </header>
+
+        {% if not days %}
+        <section class="day-card empty">
+            <p>Aucun créneau de navigation pour la période.</p>
+        </section>
+        {% endif %}
+
+        {% for day in days %}
+        <section class="day-card">
+            <div class="day-header">
+                <h2>{{ day.label }}</h2>
+            </div>
+
+            {% for slot in day.slots %}
+            <article class="slot">
+                <div class="slot-header">
+                    <div class="slot-title">
+                        <span class="slot-kicker">Pleine mer</span>
+                        <span class="slot-high">HM {{ slot.high }}</span>
+                    </div>
+                    <div class="slot-range">{{ slot.range_start }} → {{ slot.range_end }}</div>
+                </div>
+
+                <div class="timeline" aria-label="Timeline des seuils autour de la pleine mer">
+                    <div class="timeline-track">
+                        <div class="timeline-grid"></div>
+                        <div class="hm-marker" style="left: {{ '%.2f'|format(slot.high_pct) }}%;">
+                            <span class="hm-line"></span>
+                            <span class="hm-label">HM</span>
+                        </div>
+
+                        {% for t in slot.thresholds %}
+                            {% if t.reached %}
+                            <div class="bar {{ t.level_class }}" style="left: {{ '%.2f'|format(t.left_pct) }}%; width: {{ '%.2f'|format(t.width_pct) }}%;" title="Seuil {{ t.m }} m : {{ t.start }} - {{ t.end }}">
+                                <span class="bar-label">{{ t.m }} m</span>
+                            </div>
+                            {% endif %}
+                        {% endfor %}
+                    </div>
+                    <div class="timeline-scale">
+                        <span>{{ slot.range_start }}</span>
+                        <span>{{ slot.range_end }}</span>
+                    </div>
+                </div>
+
+                <ul class="threshold-list">
+                    {% for t in slot.thresholds %}
+                    <li class="threshold-row {% if not t.reached %}is-missed{% endif %}">
+                        <span class="threshold-name">
+                            <span class="dot {{ t.level_class if t.reached else 'dot-none' }}"></span>
+                            <strong>{{ t.m }} m</strong>
+                            <span class="quality">{{ t.quality }}</span>
+                        </span>
+                        <span class="threshold-time">
+                            {% if t.reached %}
+                                {{ t.start }} <span class="arrow">→</span> {{ t.end }}
+                            {% else %}
+                                <span class="muted">Non atteint</span>
+                            {% endif %}
+                        </span>
+                    </li>
+                    {% endfor %}
+                </ul>
+            </article>
             {% endfor %}
-        </table>
-    </div>
+        </section>
+        {% endfor %}
+
+        <footer class="footer">
+            <p>Les horaires sont indicatifs. Vérifiez les conditions réelles avant toute navigation.</p>
+        </footer>
+    </main>
 </body>
 </html>

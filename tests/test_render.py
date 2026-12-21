@@ -89,12 +89,12 @@ class TestRenderHtml(unittest.TestCase):
             tpl = root / "table.html"
             tpl.write_text(
                 """<html><body>
-{% for date, creneaux in data.items() %}
-<h2>{{ date }}</h2>
-{% for c in creneaux %}
-  <p>HM {{ c.high }}</p>
-  {% for t in c.thresholds %}
-    <p>{{ t.m }}:{% if t.reached %}{{ t.start }}-{{ t.end }}{% else %}NA{% endif %}</p>
+{% for day in days %}
+<h2>{{ day.label }}</h2>
+{% for slot in day.slots %}
+  <p>HM {{ slot.high }}</p>
+  {% for t in slot.thresholds %}
+    <p class="{{ t.quality }} {{ t.level_class }}">{{ t.m }}:{% if t.reached %}{{ t.start }}-{{ t.end }}{% else %}NA{% endif %}</p>
   {% endfor %}
 {% endfor %}
 {% endfor %}
@@ -102,13 +102,43 @@ class TestRenderHtml(unittest.TestCase):
                 encoding="utf-8",
             )
             out = root / "maree.html"
-            render_html(WINDOWS, out, template=tpl, copy_css=False)
+            render_html(
+                WINDOWS,
+                out,
+                template=tpl,
+                copy_css=False,
+                meta={"harbor": "ILES_DU_SALUT", "thresholds_m": [2.0, 2.5, 3.0]},
+            )
             html = out.read_text(encoding="utf-8")
             self.assertIn("Lundi 21 Décembre", html)
             self.assertIn("HM 11:08", html)
             self.assertIn("2.0:09:10-13:05", html)
             self.assertIn("3.0:NA", html)
+            self.assertIn("navigable", html)
+            self.assertIn("optimal", html)
 
 
+
+    def test_html_timeline_template_renders(self):
+        # smoke test with the real template
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "maree.html"
+            render_html(
+                WINDOWS,
+                out,
+                template="templates/table.html",
+                copy_css=False,
+                meta={
+                    "harbor": "ILES_DU_SALUT",
+                    "thresholds_m": [2.0, 2.5, 3.0],
+                    "timezone": "America/Cayenne",
+                },
+            )
+            html = out.read_text(encoding="utf-8")
+            self.assertIn("Créneaux de navigation", html)
+            self.assertIn("Pleine mer", html)
+            self.assertIn("Non atteint", html)
+            self.assertIn("timeline-track", html)
+            self.assertIn("HM 11:08", html)
 if __name__ == "__main__":
     unittest.main()

@@ -11,11 +11,118 @@ def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
 
 
-def _group_by_label(windows: list[dict]) -> dict[str, list[dict]]:
-    grouped: dict[str, list[dict]] = {}
+def _parse_iso(dt: str | None):
+    from datetime import datetime
+
+    if not dt:
+        return None
+    return datetime.fromisoformat(dt)
+
+
+def _fmt_hm(dt) -> str:
+    return dt.strftime("%H:%M") if dt else "—"
+
+
+def _quality(rank: int, total: int) -> str:
+    # rank 0 = seuil le plus bas (plus large)
+    if total <= 1:
+        return "navigable"
+    if rank == 0:
+        return "navigable"
+    if rank == total - 1:
+        return "optimal"
+    return "confort"
+
+
+def _level_class(rank: int, total: int) -> str:
+    # map to 3 visual levels; higher threshold => higher level number
+    if total <= 1:
+        return "level-1"
+    if rank == 0:
+        return "level-1"
+    if rank == total - 1:
+        return "level-3"
+    return "level-2"
+
+
+def _build_timeline_window(w: dict) -> dict:
+    thresholds = list(w.get("thresholds", []))
+    reached = [
+        t for t in thresholds if t.get("reached") and t.get("start_iso") and t.get("end_iso")
+    ]
+    # fallback: use high tide time if no reached threshold
+    high = _parse_iso(w.get("high_iso"))
+    if reached:
+        starts = [_parse_iso(t["start_iso"]) for t in reached]
+        ends = [_parse_iso(t["end_iso"]) for t in reached]
+        range_start = min(starts)
+        range_end = max(ends)
+    elif high is not None:
+        from datetime import timedelta
+
+        range_start = high - timedelta(hours=2)
+        range_end = high + timedelta(hours=2)
+    else:
+        range_start = range_end = None
+
+    # add small padding
+    if range_start and range_end and range_end > range_start:
+        from datetime import timedelta
+
+        pad = timedelta(minutes=20)
+        range_start = range_start - pad
+        range_end = range_end + pad
+
+    total_seconds = (range_end - range_start).total_seconds() if range_start and range_end else 0
+
+    def pct(dt) -> float:
+        if not dt or not total_seconds:
+            return 0.0
+        value = (dt - range_start).total_seconds() / total_seconds * 100
+        return max(0.0, min(100.0, value))
+
+    thresholds_view = []
+    total = len(thresholds)
+    for idx, t in enumerate(thresholds):
+        start = _parse_iso(t.get("start_iso"))
+        end = _parse_iso(t.get("end_iso"))
+        item = {
+            "m": t.get("m"),
+            "reached": bool(t.get("reached")),
+            "start": _fmt_hm(start) if t.get("reached") else None,
+            "end": _fmt_hm(end) if t.get("reached") else None,
+            "quality": _quality(idx, total),
+            "level_class": _level_class(idx, total),
+            "left_pct": pct(start),
+            "width_pct": max(0.0, pct(end) - pct(start)),
+        }
+        thresholds_view.append(item)
+
+    high_pct = pct(high)
+    return {
+        "date": w.get("date"),
+        "label": w.get("label"),
+        "high": _fmt_hm(high),
+        "high_iso": w.get("high_iso"),
+        "range_start": _fmt_hm(range_start),
+        "range_end": _fmt_hm(range_end),
+        "high_pct": high_pct,
+        "thresholds": thresholds_view,
+    }
+
+
+def _group_by_label(windows: list[dict]) -> list[dict]:
+    days: list[dict] = []
+    index: dict[str, dict] = {}
     for w in windows:
-        grouped.setdefault(w["label"], []).append(w)
-    return grouped
+        label = w.get("label") or w.get("date") or ""
+        day = index.get(label)
+        if day is None:
+            day = {"label": label, "date": w.get("date"), "slots": []}
+            index[label] = day
+            days.append(day)
+        day["slots"].append(_build_timeline_window(w))
+    return days
 
 
 def _thresholds_payload(w: dict) -> list[dict]:
@@ -90,8 +197,14 @@ def render_jsonc(windows: list[dict], path: str | Path, *, indent: int = 2,
     return path
 
 
-def render_html(windows: list[dict], path: str | Path, *, template: str | Path,
-                copy_css: bool = True) -> Path:
+def render_html(
+    windows: list[dict],
+    path: str | Path,
+    *,
+    template: str | Path,
+    copy_css: bool = True,
+    meta: dict[str, Any] | None = None,
+) -> Path:
     try:
         from jinja2 import Template  # type: ignore
     except Exception as exc:
@@ -103,9 +216,21 @@ def render_html(windows: list[dict], path: str | Path, *, template: str | Path,
     path = Path(path)
     template = Path(template)
     _ensure_parent(path)
-    grouped = _group_by_label(windows)
+    days = _group_by_label(windows)
+    meta = meta or {}
+    thresholds = meta.get("thresholds_m") or []
+    legend = []
+    total = len(thresholds)
+    for idx, m in enumerate(sorted(thresholds)):
+        legend.append(
+            {"m": m, "quality": _quality(idx, total), "level_class": _level_class(idx, total)}
+        )
     tpl = Template(template.read_text(encoding="utf-8"))
-    html = tpl.render(data=grouped)
+    html = tpl.render(
+        days=days,
+        meta=meta,
+        legend=legend,
+    )
     path.write_text(html, encoding="utf-8")
 
     if copy_css:
@@ -135,7 +260,9 @@ def render_all(
         elif fmt == "html":
             template = out.get("template", "templates/table.html")
             copy_css = bool(out.get("copy_css", True))
-            written.append(render_html(windows, file, template=template, copy_css=copy_css))
+            written.append(
+                render_html(windows, file, template=template, copy_css=copy_css, meta=meta)
+            )
         else:
             raise ValueError(f"Format de sortie inconnu: {fmt!r} (attendu: json, jsonc, html)")
     return written
