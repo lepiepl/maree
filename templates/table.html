@@ -1,36 +1,80 @@
 <!DOCTYPE html>
-<html>
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <title>Marée</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Marée - créneaux de navigation</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <table>
-            {% for date, creneaux in data.items() %}
-            <tbody>
-                <tr class="date"><td colspan="3">{{ date }}</td></tr>
-                {% for creneau in creneaux %}
-                    <tr class="high-tide">
-                        <td colspan="3">Pleine mer (HM): {{ creneau.high or "—" }}</td>
-                    </tr>
-                    {% for t in creneau.thresholds %}
-                        <tr class="threshold {% if not t.reached %}not-reached{% endif %}">
-                            <td>Seuil {{ t.m }} m</td>
-                            {% if t.reached %}
-                                <td>Créneau: {{ t.start }} - {{ t.end }}</td>
-                                <td>atteint</td>
-                            {% else %}
-                                <td>Non atteint</td>
-                                <td>—</td>
-                            {% endif %}
-                        </tr>
-                    {% endfor %}
+    <main class="page">
+        <header class="header">
+            <p class="eyebrow">Prévisions SHOM</p>
+            <h1>Créneaux de navigation</h1>
+            <p class="subtitle">
+                {% if meta.harbor %}<span class="meta-pill">{{ meta.harbor }}</span>{% endif %}
+                {% if meta.timezone %}<span class="meta-pill">Fuseau {{ meta.timezone }}</span>{% endif %}
+            </p>
+            {% if legend %}
+            <div class="legend" aria-label="Légende des seuils">
+                {% for item in legend %}
+                <span class="legend-item">
+                    <span class="dot {{ item.level_class }}"></span>
+                    <span class="legend-label"><strong>{{ item.m }} m</strong> {{ item.quality }}</span>
+                </span>
                 {% endfor %}
-            </tbody>
+            </div>
+            {% endif %}
+        </header>
+
+        {% if not days %}
+        <section class="day-card empty">
+            <p>Aucun créneau de navigation pour la période.</p>
+        </section>
+        {% endif %}
+
+        {% for day in days %}
+        <section class="day-card">
+            <div class="day-header">
+                <h2>{{ day.label }}</h2>
+            </div>
+
+            {% for slot in day.slots %}
+            <article class="slot">
+                <div class="timeline" aria-label="Timeline des seuils autour de la pleine mer {{ slot.high }}">
+                    <div class="timeline-track">
+                        {% for t in slot.thresholds %}
+                            {% if t.reached %}
+                            <div class="bar-wrap {{ t.level_class }}" style="left: {{ '%.2f'|format(t.left_pct) }}%; width: {{ '%.2f'|format(t.width_pct) }}%;" title="{{ t.label }}">
+                                <span class="t-time t-start">{{ t.start }}</span>
+                                <div class="bar {{ t.level_class }}">
+                                    <span class="bar-label">{{ t.m }}m {{ t.quality }}</span>
+                                </div>
+                                <span class="t-time t-end">{{ t.end }}</span>
+                            </div>
+                            {% endif %}
+                        {% endfor %}
+
+                        <div class="hm-marker" style="left: {{ '%.2f'|format(slot.high_pct) }}%;">
+                            <span class="hm-label hm-label-track">HM {{ slot.high }}</span>
+                            <span class="hm-line"></span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="missed-row">
+                    {% for t in slot.thresholds if not t.reached %}
+                        <span class="missed"><span class="dot dot-none"></span>{{ t.m }} m non atteint</span>
+                    {% endfor %}
+                </div>
+            </article>
             {% endfor %}
-        </table>
-    </div>
+        </section>
+        {% endfor %}
+
+        <footer class="footer">
+            <p>Horaires indicatifs. Vérifier les conditions réelles avant navigation.</p>
+        </footer>
+    </main>
 </body>
 </html>
