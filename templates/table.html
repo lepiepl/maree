@@ -25,6 +25,13 @@
                 {% endfor %}
             </div>
             {% endif %}
+            <div class="direction-legend" aria-label="Sens de la marée">
+                <span class="dir-item"><span class="dir-arrow dir-up" aria-hidden="true"></span> marée montante</span>
+                <span class="dir-sep" aria-hidden="true">→</span>
+                <span class="dir-item dir-hm">HM</span>
+                <span class="dir-sep" aria-hidden="true">→</span>
+                <span class="dir-item"><span class="dir-arrow dir-down" aria-hidden="true"></span> marée descendante</span>
+            </div>
         </header>
 
         {% if not days %}
@@ -47,7 +54,7 @@
                             {% if t.reached %}
                             <div class="bar-wrap {{ t.level_class }}" style="left: {{ '%.2f'|format(t.left_pct) }}%; width: {{ '%.2f'|format(t.width_pct) }}%;" title="{{ t.label }}">
                                 <span class="t-time t-start">{{ t.start }}</span>
-                                <div class="bar {{ t.level_class }}">
+                                <div class="bar {{ t.level_class }}{% if t.rising %} rising{% endif %}{% if t.falling %} falling{% endif %}{% if t.hm_pct_in_bar is none %} flat{% endif %}"{% if t.hm_pct_in_bar is not none %} style="--hm-stop: {{ '%.2f'|format(t.hm_pct_in_bar) }}%;"{% endif %}>
                                     <span class="bar-label">{{ t.m }}m {{ t.quality }}</span>
                                 </div>
                                 <span class="t-time t-end">{{ t.end }}</span>

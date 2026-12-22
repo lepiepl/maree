@@ -202,5 +202,69 @@ class TestTimelineHmSide(unittest.TestCase):
         self.assertEqual(view["hm_side"], "right")
 
 
+class TestTimelineDirection(unittest.TestCase):
+    @staticmethod
+    def _window(high: str, start: str, end: str) -> dict:
+        return {
+            "date": "2026-12-26",
+            "label": "Samedi 26 Décembre",
+            "high": high,
+            "high_iso": f"2026-12-26T{high}:00-03:00",
+            "thresholds": [
+                {
+                    "m": 2.0,
+                    "reached": True,
+                    "start": start,
+                    "end": end,
+                    "start_iso": f"2026-12-26T{start}:00-03:00",
+                    "end_iso": f"2026-12-26T{end}:00-03:00",
+                }
+            ],
+        }
+
+    def test_hm_inside_bar_has_gradient_stop_and_both_directions(self):
+        w = self._window("11:08", "09:10", "13:05")
+        t = _build_timeline_window(w)["thresholds"][0]
+        self.assertAlmostEqual(t["hm_pct_in_bar"], 118 / 235 * 100, places=2)
+        self.assertTrue(t["rising"])
+        self.assertTrue(t["falling"])
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "index.html"
+            render_html([w], out, template="templates/table.html", copy_css=False)
+            html = out.read_text(encoding="utf-8")
+            self.assertIn("direction-legend", html)
+            self.assertIn("marée montante", html)
+            self.assertIn("marée descendante", html)
+            self.assertIn(f"--hm-stop: {t['hm_pct_in_bar']:.2f}%;", html)
+            self.assertIn("rising falling", html)
+
+    def test_hm_after_bar_is_fully_rising(self):
+        w = self._window("18:43", "15:02", "18:26")
+        t = _build_timeline_window(w)["thresholds"][0]
+        self.assertEqual(t["hm_pct_in_bar"], 100.0)
+        self.assertTrue(t["rising"])
+        self.assertFalse(t["falling"])
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "index.html"
+            render_html([w], out, template="templates/table.html", copy_css=False)
+            html = out.read_text(encoding="utf-8")
+            self.assertIn("--hm-stop: 100.00%;", html)
+            self.assertIn("bar level-1 rising", html)
+            self.assertNotIn("rising falling", html)
+
+    def test_hm_before_bar_is_fully_falling(self):
+        w = self._window("05:41", "06:36", "08:42")
+        t = _build_timeline_window(w)["thresholds"][0]
+        self.assertEqual(t["hm_pct_in_bar"], 0.0)
+        self.assertFalse(t["rising"])
+        self.assertTrue(t["falling"])
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "index.html"
+            render_html([w], out, template="templates/table.html", copy_css=False)
+            html = out.read_text(encoding="utf-8")
+            self.assertIn("--hm-stop: 0.00%;", html)
+            self.assertIn("bar level-1 falling", html)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -147,6 +147,11 @@ config.toml + CLI
    prolongement de la ligne). Quand la HM tombe après la fin du créneau (ou à plus de 85 %
    de la largeur de la piste), `hm_side = "left"` place l'étiquette **à gauche** de la
    ligne rouge pour éviter qu'elle ne déborde ; sinon `hm_side = "right"`.
+   Chaque barre indique le **sens de la marée** : dégradé clair → foncé jusqu'à la HM puis
+   foncé → clair après, avec de petits chevrons `▲`/`▼` (CSS pur) aux extrémités montante
+   et descendante. `render.py` calcule `hm_pct_in_bar` (position de la HM dans la barre,
+   bornée à `[0, 100]`) et les drapeaux `rising`/`falling` : une HM hors du créneau donne
+   une barre entièrement montante (stop à `100 %`) ou descendante (stop à `0 %`).
 
 ### API SHOM utilisée
 

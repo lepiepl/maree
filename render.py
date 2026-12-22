@@ -87,6 +87,17 @@ def _build_timeline_window(w: dict) -> dict:
             label = f"{t.get('m')}m {quality} {start_s}–{end_s}"
         else:
             label = f"{t.get('m')}m non atteint"
+        # Position de la HM dans cette barre (bornée): 0 % = HM avant la barre
+        # (toute la barre est descendante), 100 % = HM après (toute montante).
+        hm_pct_in_bar: float | None = None
+        rising = False
+        falling = False
+        if t.get("reached") and start and end and end > start and high is not None:
+            ratio = (high - start).total_seconds() / (end - start).total_seconds() * 100
+            hm_pct_in_bar = max(0.0, min(100.0, ratio))
+            rising = high > start
+            falling = high < end
+
         item = {
             "m": t.get("m"),
             "reached": bool(t.get("reached")),
@@ -97,6 +108,9 @@ def _build_timeline_window(w: dict) -> dict:
             "level_class": _level_class(idx, total),
             "left_pct": pct(start),
             "width_pct": max(0.0, pct(end) - pct(start)),
+            "hm_pct_in_bar": hm_pct_in_bar,
+            "rising": rising,
+            "falling": falling,
         }
         thresholds_view.append(item)
 
