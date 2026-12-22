@@ -5,17 +5,21 @@
 Génère les **créneaux de navigation de jour** pour un port à partir des prédictions
 officielles du [SHOM](https://maree.shom.fr).
 
-Un créneau retenu correspond à une plage où :
+Chaque créneau est ancré sur une **pleine mer** et correspond à une plage où :
 - la hauteur d'eau est **≥ aux seuils** configurés (par défaut 2,0 / 2,5 / 3,0 m) ;
-- la **pleine mer** du créneau est incluse ;
 - le créneau est de **jour** (intersection avec le lever/coucher du soleil, optionnel).
+
+L'heure de pleine mer est l'horaire réel (officiel SHOM, sinon estimé sur la courbe) :
+elle peut tomber **en dehors** du créneau de jour, par exemple avant le lever ou après le
+coucher du soleil. Seule la fenêtre navigable est bornée au jour ; l'heure HM affichée et
+son repère sur la timeline ne sont pas décalés.
 
 Chaque seuil est évalué autour de la pleine mer : il peut être **atteint** (fenêtre horaire)
 ou **non atteint** (quand la courbe ne croise pas ce seuil).
 
 Les données sont lues directement via l'API publique de `maree.shom.fr` (pas de
-navigateur, pas d'OCR). Le seuil est calculé par interpolation sur les hauteurs d'eau
-(pas 5 minutes).
+navigateur, pas d'OCR). Les heures de franchissement des seuils sont calculées par
+interpolation linéaire sur les hauteurs d'eau (pas de pas de 5 minutes).
 
 ## Prérequis
 
@@ -43,7 +47,7 @@ Lancer avec la configuration par défaut (`config.toml`) :
 
 Sorties générées (par défaut) :
 - `output/maree.jsonc` — créneaux au format JSONC (horodatages ISO 8601, commenté)
-- `output/index.html` — tableau HTML (avec `output/style.css`), prêt pour GitHub Pages
+- `output/index.html` — timeline HTML (avec `output/style.css`), prête pour GitHub Pages
 
 ### Options en ligne de commande
 
@@ -114,9 +118,9 @@ Vous pouvez déclarer plusieurs blocs `[[outputs]]` : chaque bloc produit un fic
 
 | Format | Description |
 |---|---|
-| `jsonc` | JSON avec commentaires d'en-tête (port, seuil, fuseau, date de génération) |
+| `jsonc` | JSON avec commentaires d'en-tête (port, seuils, fuseau, date de génération) |
 | `json` | JSON pur (même structure) |
-| `html` | Tableau HTML rendu depuis `templates/table.html` |
+| `html` | Timeline HTML rendue depuis `templates/table.html` |
 
 Structure d'un créneau (JSON/JSONC) :
 
@@ -139,6 +143,7 @@ atteint ce seuil autour de cette pleine mer.
 ## Tests
 
 ```bash
+.venv/bin/ruff check .
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
@@ -151,5 +156,10 @@ atteint ce seuil autour de cette pleine mer.
 
 - L'outil interroge l'API web publique de `maree.shom.fr` (non documentée comme produit).
   L'accès est isolé dans `shom.py` pour faciliter un remplacement si besoin.
+- L'endpoint des pleines/basses mers (`/spm/hlt`) refuse `duration=1` (HTTP 403) : `shom.py`
+  demande au moins 2 jours par tranche puis filtre sur la période demandée. Si HLT reste
+  indisponible, les heures de pleine mer sont estimées depuis la courbe des hauteurs
+  (maxima locaux, plateaux regroupés et sommet affiné par interpolation parabolique) ;
+  voir [`doc/ARCHITECTURE.md`](doc/ARCHITECTURE.md) pour le détail.
 - Les prédictions proviennent du SHOM ; vérifiez toujours les conditions réelles avant toute
   navigation.
