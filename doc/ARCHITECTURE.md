@@ -124,7 +124,13 @@ Elle est isolée dans `shom.py` pour limiter l'impact d'un changement.
 - `GET /api/hdm/spm/wl?harborName=...&date=...&duration=...&utc=...&nbWaterLevels=...`
   → hauteurs (par jour).
 - `GET /api/hdm/spm/hlt?harborName=...&date=...&duration=...&utc=...&correlation=1`
-  → pleines/basses mers.
+  → pleines/basses mers (heures officielles). L'endpoint rejette `duration=1`
+  (HTTP 403) : `shom.py` demande donc au minimum 2 jours par appel, découpe les
+  longues plages en tranches de 2 à 8 jours, puis filtre sur la période demandée.
+  En cas d'indisponibilité de HLT, `tides.py` retombe sur les maxima locaux de la
+  courbe (plateaux regroupés, sommet affiné par interpolation parabolique) et
+  conserve toujours l'heure réelle de pleine mer, même si elle tombe avant le lever
+  du soleil (seul le créneau navigable est borné au jour).
 
 Si cette API devenait inaccessible, le remplacement se ferait uniquement dans `shom.py`
 (par exemple en branchant une autre source de hauteurs) sans toucher à `tides.py` ni `render.py`.

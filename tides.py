@@ -107,13 +107,75 @@ def intersection(
     return None
 
 
+def _parabolic_peak(
+    t1: datetime, v1: float, t2: datetime, v2: float, t3: datetime, v3: float
+) -> tuple[datetime, float]:
+    """Affinement parabolique du sommet (3 points uniformément espacés ou non)."""
+    x1, x2, x3 = t1.timestamp(), t2.timestamp(), t3.timestamp()
+    denom = (x1 - x2) * (x1 - x3) * (x2 - x3)
+    if denom == 0:
+        return (t2, v2)
+    a = (x3 * (v2 - v1) + x2 * (v1 - v3) + x1 * (v3 - v2)) / denom
+    b = (x3 * x3 * (v1 - v2) + x2 * x2 * (v3 - v1) + x1 * x1 * (v2 - v3)) / denom
+    if a == 0:
+        return (t2, v2)
+    xv = -b / (2 * a)
+    # ne pas extrapoler hors de l'intervalle
+    if not (min(x1, x3) <= xv <= max(x1, x3)):
+        return (t2, v2)
+    yv = a * xv * xv + b * xv + (
+        (x2 * x3 * (x2 - x3) * v1 + x3 * x1 * (x3 - x1) * v2 + x1 * x2 * (x1 - x2) * v3) / denom
+    )
+    if yv < v2:
+        return (t2, v2)
+    # arrondir à la minute pour rester lisible/stable
+    dt = datetime.fromtimestamp(xv, tz=t2.tzinfo).replace(second=0, microsecond=0)
+    # choisir la minute la plus proche
+    frac = datetime.fromtimestamp(xv, tz=t2.tzinfo)
+    if frac.second >= 30:
+        dt = dt + timedelta(minutes=1)
+    return (dt, float(yv))
+
+
 def local_maxima(points: list[tuple[datetime, float]]) -> list[tuple[datetime, float]]:
-    """Maxima locaux (pleines mers) sur une série discrète."""
+    """Maxima locaux (pleines mers) sur une série discrète.
+
+    Gère les plateaux (valeurs égales au sommet) en retenant le milieu du plateau,
+    ce qui évite les faux maxima multiples sur une mer quasi-étale.
+    Affine le sommet par interpolation parabolique (utile quand le vrai pic tombe
+    entre deux points de 5 minutes).
+    """
     res: list[tuple[datetime, float]] = []
-    for i in range(1, len(points) - 1):
+    i = 1
+    n = len(points)
+    while i < n - 1:
         t, v = points[i]
         if points[i - 1][1] < v >= points[i + 1][1]:
-            res.append((t, v))
+            # étendre le plateau éventuel (valeurs égales au sommet)
+            j = i
+            while j + 1 < n and points[j + 1][1] == v:
+                j += 1
+            # vrai maximum seulement si la valeur retombe après le plateau
+            if j + 1 < n and points[j + 1][1] < v:
+                mid = (i + j) // 2
+                # affiner avec le voisin du pic (ou du milieu de plateau)
+                left = max(0, mid - 1)
+                right = min(n - 1, mid + 1)
+                if right - left == 2:
+                    peak_t, _ = _parabolic_peak(
+                        points[left][0], points[left][1],
+                        points[mid][0], points[mid][1],
+                        points[right][0], points[right][1],
+                    )
+                    res.append((peak_t, v))
+                else:
+                    res.append(points[mid])
+                i = j + 1
+                continue
+            # plateau au bord de série: pas un maximum confirmé
+            if j + 1 >= n:
+                break
+        i += 1
     return res
 
 
@@ -386,14 +448,8 @@ def compute_windows(
                     continue
                 start, end = inter
 
-            # la pleine mer doit être dans le créneau final
-            if high is not None and not (start <= high <= end):
-                in_slot = [h for h in api_highs if start <= h <= end]
-                if in_slot:
-                    high = in_slot[0]
-                else:
-                    local = [(t, v) for t, v in points if start <= t <= end]
-                    high = max(local, key=lambda x: x[1])[0] if local else high
+            # Conserver l'heure réelle de pleine mer (même si elle tombe hors de la
+            # fenêtre jour). Le créneau navigable reste l'intersection jour/fenêtre.
 
             slot_points = [(t, v) for t, v in points if start <= t <= end]
             thresholds_out: list[dict] = []

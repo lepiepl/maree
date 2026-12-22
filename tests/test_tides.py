@@ -117,6 +117,24 @@ class TestLocalMaxima(unittest.TestCase):
         self.assertEqual(len(m), 1)
         self.assertEqual(m[0][0], dt("2026-12-20", "09:00"))
 
+    def test_plateau_returns_single_middle_peak(self):
+        base = dt("2026-12-25", "05:00")
+        pts = [
+            (base.replace(minute=20), 3.16),
+            (base.replace(minute=25), 3.17),
+            (base.replace(minute=30), 3.17),
+            (base.replace(minute=35), 3.18),
+            (base.replace(minute=40), 3.18),
+            (base.replace(minute=45), 3.18),
+            (base.replace(minute=50), 3.18),
+            (base.replace(minute=55), 3.17),
+            (base.replace(hour=6, minute=0), 3.16),
+        ]
+        maxs = local_maxima(pts)
+        self.assertEqual(len(maxs), 1)
+        self.assertIn(maxs[0][0].strftime("%H:%M"), {"05:40", "05:42", "05:43"})
+        self.assertAlmostEqual(maxs[0][1], 3.18, places=2)
+
 
 def _has_ephem():
     try:
@@ -363,6 +381,95 @@ class TestComputeWindows(unittest.TestCase):
         self.assertEqual(t["start"], "22:15")
         self.assertEqual(t["end"], "01:45")
 
+
+
+    def test_high_tide_before_sunrise_keeps_real_high_time(self):
+        # Pleine mer réelle avant le lever du soleil: le créneau jour commence au lever,
+        # mais l'heure de HM affichée doit rester la vraie HM.
+        day = "2026-12-25"
+        points = {
+            day: [
+                ("04:00:00", 1.5),
+                ("05:00:00", 2.8),
+                ("05:40:00", 3.18),
+                ("06:20:00", 2.9),
+                ("07:00:00", 2.4),
+                ("08:00:00", 1.8),
+                ("09:00:00", 1.2),
+            ]
+        }
+        res = compute_windows(
+            day_points=points,
+            high_tides_by_day=None,
+            thresholds=[2.0, 2.5],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=True,
+        )
+        morning = [r for r in res if r["date"] == day and r["high"] and r["high"] < "12:00"]
+        self.assertTrue(morning, res)
+        slot = morning[0]
+        self.assertIn(slot["high"], {"05:40", "05:42", "05:43"})
+        self.assertTrue(slot["thresholds"][0]["start"] >= "06:36")
+        self.assertTrue(slot["thresholds"][0]["reached"])
+
+    def test_fallback_plateau_gives_single_high_not_duplicated(self):
+        day = "2026-12-25"
+        points = {
+            day: [
+                ("04:30:00", 2.6),
+                ("05:00:00", 3.09),
+                ("05:20:00", 3.16),
+                ("05:30:00", 3.17),
+                ("05:35:00", 3.18),
+                ("05:40:00", 3.18),
+                ("05:45:00", 3.18),
+                ("05:50:00", 3.18),
+                ("06:00:00", 3.16),
+                ("06:30:00", 3.06),
+                ("07:00:00", 2.90),
+                ("08:00:00", 2.40),
+                ("09:00:00", 1.80),
+                ("12:00:00", 1.00),
+            ]
+        }
+        res = compute_windows(
+            day_points=points,
+            high_tides_by_day=None,
+            thresholds=[2.0],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+        )
+        highs = [r["high"] for r in res if r["date"] == day]
+        self.assertEqual(len(highs), 1)
+        self.assertIn(highs[0], {"05:40", "05:42", "05:43"})
+    def test_official_hlt_before_sunrise_is_preserved(self):
+        # Référence SHOM ILES_DU_SALUT 2026-12-25: HM officielle 05:41 (avant lever ~06:36).
+        day = "2026-12-25"
+        points = {
+            day: [
+                ("04:00:00", 1.5), ("05:00:00", 2.8), ("05:40:00", 3.18),
+                ("06:20:00", 2.9), ("07:00:00", 2.4), ("08:00:00", 1.8),
+                ("09:00:00", 1.2),
+            ]
+        }
+        hlt = {day: [{"type": "tide.high", "time": "05:41", "height_m": 3.18, "coef": 97}]}
+        res = compute_windows(
+            day_points=points,
+            high_tides_by_day=hlt,
+            thresholds=[2.0, 2.5],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=True,
+        )
+        morning = [r for r in res if r["date"] == day]
+        self.assertEqual(len(morning), 1)
+        self.assertEqual(morning[0]["high"], "05:41")
+        self.assertTrue(morning[0]["thresholds"][0]["start"] >= "06:36")
 
 
 if __name__ == "__main__":

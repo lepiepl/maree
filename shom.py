@@ -15,7 +15,7 @@ import json
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 DEFAULT_BASE_URL = "https://maree.shom.fr/api/hdm"
@@ -169,21 +169,8 @@ class ShomClient:
             raise ShomError("Aucune donnée de hauteur d'eau dans la réponse")
         return out
 
-    def high_low_tides(self, harbor: str, start: date, utc_offset: int,
-                       days: int) -> dict[str, list[dict[str, Any]]]:
-        """Retourne les pleines/basses mers (HLT) par jour.
-
-        Chaque entrée: {"type": "tide.high"|"tide.low", "time": "HH:MM",
-        "height_m": float|None, "coef": int|None}
-        """
-        token = self._ensure_token()
-        data = self._request("GET", "/spm/hlt", params={
-            "harborName": harbor,
-            "duration": str(max(1, days)),
-            "date": start.isoformat(),
-            "utc": str(utc_offset),
-            "correlation": "1",
-        }, token=token)
+    @staticmethod
+    def _normalize_hlt(data: Any) -> dict[str, list[dict[str, Any]]]:
         if not isinstance(data, dict) or not data:
             raise ShomError(f"Réponse hlt inattendue: {str(data)[:200]}")
         out: dict[str, list[dict[str, Any]]] = {}
@@ -211,3 +198,44 @@ class ShomClient:
             if rows:
                 out[str(day_key)] = rows
         return out
+
+    def high_low_tides(self, harbor: str, start: date, utc_offset: int,
+                       days: int) -> dict[str, list[dict[str, Any]]]:
+        """Retourne les pleines/basses mers (HLT) par jour.
+
+        Chaque entrée: {"type": "tide.high"|"tide.low", "time": "HH:MM",
+        "height_m": float|None, "coef": int|None}
+
+        L'API HLT rejette `duration=1` (HTTP 403) et limite la période demandée :
+        on interroge donc des tranches de 2 à 8 jours puis on ne conserve que la
+        plage demandée. Les heures officielles SHOM sont ainsi récupérées même
+        pour une génération d'un seul jour.
+        """
+        token = self._ensure_token()
+        days = max(1, days)
+        end_requested = start + timedelta(days=days - 1)
+        by_day: dict[str, list[dict[str, Any]]] = {}
+        offset = 0
+        while offset < days:
+            remaining = days - offset
+            chunk = min(7, remaining)
+            # jamais de tranche d'un seul jour (rejetée par le WAF SHOM)
+            if remaining == 1:
+                chunk = 2
+            elif remaining - chunk == 1:
+                chunk += 1
+            chunk_start = start + timedelta(days=offset)
+            data = self._request("GET", "/spm/hlt", params={
+                "harborName": harbor,
+                "duration": str(chunk),
+                "date": chunk_start.isoformat(),
+                "utc": str(utc_offset),
+                "correlation": "1",
+            }, token=token)
+            by_day.update(self._normalize_hlt(data))
+            offset += chunk
+        return {
+            day_key: by_day[day_key]
+            for day_key in sorted(by_day)
+            if start.isoformat() <= day_key <= end_requested.isoformat()
+        }
