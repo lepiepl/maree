@@ -101,6 +101,10 @@ def _build_timeline_window(w: dict) -> dict:
         thresholds_view.append(item)
 
     high_pct = pct(high)
+    # Quand la HM est après le créneau (ou tout près du bord droit), l'étiquette
+    # doit se placer à gauche de la ligne rouge pour rester dans la piste.
+    high_after = high is not None and range_end is not None and high > range_end
+    hm_side = "left" if (high_after or high_pct > 85.0) else "right"
     return {
         "date": w.get("date"),
         "label": w.get("label"),
@@ -109,6 +113,7 @@ def _build_timeline_window(w: dict) -> dict:
         "range_start": _fmt_hm(range_start),
         "range_end": _fmt_hm(range_end),
         "high_pct": high_pct,
+        "hm_side": hm_side,
         "thresholds": thresholds_view,
     }
 

@@ -56,7 +56,7 @@
                         {% endfor %}
 
                         <div class="hm-marker" style="left: {{ '%.2f'|format(slot.high_pct) }}%;">
-                            <span class="hm-label hm-label-track">HM {{ slot.high }}</span>
+                            <span class="hm-label hm-label-track hm-label-{{ slot.hm_side }}">HM {{ slot.high }}</span>
                             <span class="hm-line"></span>
                         </div>
                     </div>

@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from render import render_html, render_json, render_jsonc
+from render import _build_timeline_window, render_html, render_json, render_jsonc
 
 WINDOWS = [
     {
@@ -147,5 +147,60 @@ class TestRenderHtml(unittest.TestCase):
             self.assertIn("13:05", html)
             self.assertIn("navigable", html)
             self.assertIn("optimal", html)
+class TestTimelineHmSide(unittest.TestCase):
+    @staticmethod
+    def _window(high: str, start: str, end: str) -> dict:
+        return {
+            "date": "2026-12-26",
+            "label": "Samedi 26 Décembre",
+            "high": high,
+            "high_iso": f"2026-12-26T{high}:00-03:00",
+            "thresholds": [
+                {
+                    "m": 2.0,
+                    "reached": True,
+                    "start": start,
+                    "end": end,
+                    "start_iso": f"2026-12-26T{start}:00-03:00",
+                    "end_iso": f"2026-12-26T{end}:00-03:00",
+                }
+            ],
+        }
+
+    def test_hm_after_window_puts_label_on_left(self):
+        # HM 18:43 après la fin du créneau jour (18:26)
+        w = self._window("18:43", "15:02", "18:26")
+        view = _build_timeline_window(w)
+        self.assertEqual(view["high_pct"], 100.0)
+        self.assertEqual(view["hm_side"], "left")
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "index.html"
+            render_html(
+                [w], out, template="templates/table.html", copy_css=False,
+                meta={"harbor": "ILES_DU_SALUT", "thresholds_m": [2.0]},
+            )
+            self.assertIn("hm-label-left", out.read_text(encoding="utf-8"))
+            self.assertNotIn("hm-label-right", out.read_text(encoding="utf-8"))
+
+    def test_hm_before_window_puts_label_on_right(self):
+        # HM 05:41 avant le lever du soleil (créneau 06:36-08:42)
+        w = self._window("05:41", "06:36", "08:42")
+        view = _build_timeline_window(w)
+        self.assertEqual(view["high_pct"], 0.0)
+        self.assertEqual(view["hm_side"], "right")
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "index.html"
+            render_html(
+                [w], out, template="templates/table.html", copy_css=False,
+                meta={"harbor": "ILES_DU_SALUT", "thresholds_m": [2.0]},
+            )
+            self.assertIn("hm-label-right", out.read_text(encoding="utf-8"))
+
+    def test_hm_inside_window_puts_label_on_right(self):
+        w = self._window("11:08", "09:10", "13:05")
+        view = _build_timeline_window(w)
+        self.assertEqual(view["hm_side"], "right")
+
+
 if __name__ == "__main__":
     unittest.main()

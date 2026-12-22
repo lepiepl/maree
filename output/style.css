@@ -113,11 +113,12 @@ h1 { margin: 0; font-size: clamp(1.4rem, 4.5vw, 2rem); line-height: 1.15; }
 .hm-label-track {
   position: absolute;
   top: 4px;
-  left: 4px; /* sits just to the right of the red line */
   background: rgba(244, 248, 251, 0.92);
   padding: 1px 4px;
   border-radius: 4px;
 }
+.hm-label-right { left: 4px; }  /* sits just to the right of the red line */
+.hm-label-left { right: 4px; }  /* HM after the window: label stays inside the track */
 
 /* A wrapper positioned to the window span; contains [start] [bar] [end] */
 .bar-wrap {
