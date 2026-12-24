@@ -7,7 +7,8 @@ de marée du SHOM. Chaque créneau est ancré sur une pleine mer (haute mer) et 
 à une plage horaire où :
 
 1. la hauteur d'eau est **≥ aux seuils** configurés (par défaut 2,0 / 2,5 / 3,0 m) ;
-2. (option) la fenêtre navigable est limitée au **jour** (intersection avec
+2. la fenêtre du seuil le plus bas dure au moins `min_navigable_minutes` (défaut : 60 min) ;
+3. (option) la fenêtre navigable est limitée au **jour** (intersection avec
    lever/coucher du soleil).
 
 L'heure de pleine mer reste l'horaire réel (officiel SHOM, sinon estimé sur la courbe) :
@@ -47,8 +48,12 @@ Sorties par défaut (voir `config.toml`) :
   « Échec HLT et fallback avec interpolation »).
 - **Filtre jour/nuit** : intersection avec lever/coucher du soleil (lib `ephem`), position
   et fuseau configurables.
-- **Configuration TOML** lisible et commentée (`config.toml`) : port, seuils, nombre de
-  jours, date de départ, fuseau, position, sorties.
+- **Durée minimale configurable** : `tide.min_navigable_minutes` (défaut 60) masque les
+  pleines mers dont la fenêtre du seuil le plus bas est trop courte (ou non atteinte).
+- **Internationalisation et libellés** : catalogues `fr`/`en` dans `i18n.py` + surcharges
+  `[display.messages]` dans la config (prioritaires sur le catalogue).
+- **Configuration TOML** lisible et commentée (`config.toml`) : port, seuils, durée
+  minimale, langue/messages, nombre de jours, date de départ, fuseau, position, sorties.
 - **Sorties multiples** : une même exécution peut écrire plusieurs fichiers (ex. JSONC + HTML).
 - **Formats** :
   - `jsonc` : JSON précédé de commentaires d'en-tête (port, seuils, fuseau, date de génération).
@@ -67,6 +72,7 @@ Sorties par défaut (voir `config.toml`) :
 ```
 config.toml          Configuration (TOML, éditable)
 maree.py             Point d'entrée / orchestration CLI
+i18n.py              Catalogues fr/en, surcharges, libellés de jours
 shom.py              Client API SHOM (session PoW + requêtes)
 tides.py             Calculs purs (franchissements, fenêtres, soleil)
 render.py            Rendu des sorties (jsonc/json/html)
@@ -83,8 +89,9 @@ tests/
   test_tides.py      Tests unitaires calculs
   test_shom.py       Tests unitaires PoW/normalisation/découpage HLT
   test_shom_live.py  Test d'intégration contre la vraie API SHOM
-  test_render.py     Tests unitaires rendu
+  test_render.py     Tests unitaires rendu (dont i18n)
   test_config.py     Tests unitaires config/CLI
+  test_i18n.py       Tests unitaires catalogues/surcharges/libellés de jours
 ```
 
 ### Modules et responsabilités
@@ -94,7 +101,8 @@ tests/
 | `maree.py` | Charge la config TOML, fusionne les options CLI, orchestre la récupération, le calcul et le rendu. | stdlib (`tomllib`, `argparse`, `zoneinfo`) + modules locaux |
 | `shom.py` | Gère le défi PoW SHA-256, le jeton de session, et les appels `spm/wl` (hauteurs) et `spm/hlt` (pleines/basses mers). Normalise les réponses. | stdlib uniquement (`urllib`, `hashlib`, `json`) |
 | `tides.py` | Fonctions pures : parsing d'heures, interpolation de franchissement de seuil, fenêtres au-dessus du seuil, intersection d'intervalles, maxima locaux, lever/coucher du soleil, assemblage des créneaux. | stdlib (`datetime`, `zoneinfo`) + `ephem` (optionnel selon config) |
-| `render.py` | Sérialise les créneaux en JSON/JSONC/HTML. Regroupe par libellé de jour pour le HTML. | stdlib + `jinja2` (seulement pour HTML) |
+| `i18n.py` | Catalogues `fr`/`en`, fusion avec `[display.messages]`, normalisation de langue, libellés de jours déterministes. | stdlib (`datetime`) |
+| `render.py` | Sérialise les créneaux en JSON/JSONC/HTML. Regroupe par libellé de jour pour le HTML, résout les messages. | stdlib + `jinja2` (seulement pour HTML) |
 
 ### Flux de données
 
@@ -138,9 +146,14 @@ config.toml + CLI
 6. **Multi-seuils** : pour chaque seuil, on calcule la fenêtre `>= seuil` contenant la pleine
    mer, puis on la borne au créneau de référence (le créneau jour). Si la courbe n'atteint
    pas le seuil (`reached: false`), `start/end` sont `null` (pas d'erreur).
-7. **Date et libellé** : ancrés sur la pleine mer (sinon sur le début du créneau) ; les
-   résultats sont dédoublonnés et triés.
-8. **Sortie** : horodatages ISO 8601 avec fuseau (ex. `2026-12-21T09:10:00-03:00`) et
+7. **Durée minimale** : si `min_navigable_minutes` est défini, la durée de la fenêtre du
+   seuil le plus bas (rang 0, indépendant du libellé texte) est comparée à ce seuil. Si elle
+   est inférieure ou si le seuil n'est pas atteint, le créneau entier est écarté avant
+   l'ajout aux résultats (donc dans toutes les sorties). `None` désactive le filtre (tests).
+8. **Date et libellé** : ancrés sur la pleine mer (sinon sur le début du créneau) ; les
+   résultats sont dédoublonnés et triés. `_format_day_label()` utilise `display.locale` si
+   disponible, avec repli déterministe sur les noms de jours/mois de `i18n.py`.
+9. **Sortie** : horodatages ISO 8601 avec fuseau (ex. `2026-12-21T09:10:00-03:00`) et
    libellé jour localisé. En HTML, `render.py` construit une timeline par jour : barres des
    seuils avec heure de début/fin de part et d'autre, sans padding supplémentaire, et
    repère HM (ligne rouge au premier plan, étiquette au-dessus des barres dans le
@@ -152,6 +165,20 @@ config.toml + CLI
    et descendante. `render.py` calcule `hm_pct_in_bar` (position de la HM dans la barre,
    bornée à `[0, 100]`) et les drapeaux `rising`/`falling` : une HM hors du créneau donne
    une barre entièrement montante (stop à `100 %`) ou descendante (stop à `0 %`).
+
+### Internationalisation (`i18n.py`)
+
+- `CATALOGS` fournit deux catalogues complets (`fr`, `en`) pour l'interface HTML, les
+  commentaires JSONC et les libellés de qualité (`navigable`, `confort`, `optimal`) ainsi
+  que `not_reached`.
+- `build_messages(language, overrides)` part du catalogue `DEFAULT_LANGUAGE = "fr"`,
+  applique celui de `language` (normalisé depuis `fr_FR.UTF-8`, `en-US`, etc.), puis les
+  surcharges `[display.messages]` : **catalogue < surcharges config**.
+- `_quality()` renvoie une **clé** (`navigable`/`confort`/`optimal`), jamais un texte en dur :
+  `render.py` résout la clé au rendu, ce qui découpe le filtre de durée (rang 0) du libellé.
+- Le gabarit `templates/table.html` reçoit `t` (messages), `lang` et `legend` ; aucune
+  chaîne de l'interface n'est codée en dur dans le HTML. `render_jsonc()` traduit aussi ses
+  commentaires d'en-tête.
 
 ### API SHOM utilisée
 
@@ -238,6 +265,11 @@ Voir `config.toml` commenté. Points clés :
 - `tide.thresholds_meters` : liste de seuils en mètres (du plus large au plus resserré).
   `threshold_meters` (scalaire, ancien nom) reste accepté.
 - `tide.daylight_only` : filtre lever/coucher du soleil.
+- `tide.min_navigable_minutes` : durée minimale (entier > 0, défaut `60`) de la fenêtre du
+  seuil le plus bas ; en dessous, le créneau entier est masqué.
+- `display.language` : langue intégrée (`fr` ou `en`, défaut `fr`).
+- `display.locale` : locale pour le libellé du jour (repli i18n si absente de l'OS).
+- `display.messages` : table de surcharges des clés de messages (prioritaires).
 - `location.*` : position/fuseau pour le calcul solaire (IANA, ex. `America/Cayenne`).
 - `[[outputs]]` : liste de sorties ; chaque entrée a `format` + `file` (+ options HTML).
 
@@ -249,9 +281,10 @@ Voir `config.toml` commenté. Points clés :
 ```
 
 Les tests couvrent : interpolation/franchissements/fenêtres/intersections/maxima locaux
-(tides), PoW, normalisation et découpage HLT sans tranche d'un jour (shom), rendu
-JSON/JSONC/HTML et position de l'étiquette HM (render), chargement config et surcharges
-CLI (config).
+et filtre de durée minimale (tides), PoW, normalisation et découpage HLT sans tranche
+d'un jour (shom), rendu JSON/JSONC/HTML, position de l'étiquette HM et i18n (render),
+catalogues et surcharges de messages (i18n), chargement config et surcharges CLI
+(config).
 
 - Tests de non-régression : plateaux de marée, HM avant le lever du soleil (25–26/12/2026 à
   `ILES_DU_SALUT`), découpage HLT, bascule `hm_side` dans le HTML.

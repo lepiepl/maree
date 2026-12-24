@@ -1,42 +1,42 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="{{ lang }}">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Marée - créneaux de navigation</title>
+    <title>{{ t.title }}</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
     <main class="page">
         <header class="header">
-            <p class="eyebrow">Prévisions SHOM</p>
-            <h1>Créneaux de navigation</h1>
+            <p class="eyebrow">{{ t.eyebrow }}</p>
+            <h1>{{ t.title }}</h1>
             <p class="subtitle">
                 {% if meta.harbor %}<span class="meta-pill">{{ meta.harbor }}</span>{% endif %}
-                {% if meta.timezone %}<span class="meta-pill">Fuseau {{ meta.timezone }}</span>{% endif %}
+                {% if meta.timezone %}<span class="meta-pill">{{ t.timezone }} {{ meta.timezone }}</span>{% endif %}
             </p>
             {% if legend %}
-            <div class="legend" aria-label="Légende des seuils">
+            <div class="legend" aria-label="{{ t.legend }}">
                 {% for item in legend %}
                 <span class="legend-item">
                     <span class="dot {{ item.level_class }}"></span>
-                    <span class="legend-label"><strong>{{ item.m }} m</strong> {{ item.quality }}</span>
+                    <span class="legend-label"><strong>{{ item.m }} m</strong> {{ item.quality_label }}</span>
                 </span>
                 {% endfor %}
             </div>
             {% endif %}
-            <div class="direction-legend" aria-label="Sens de la marée">
-                <span class="dir-item"><span class="dir-arrow dir-up" aria-hidden="true"></span> marée montante</span>
+            <div class="direction-legend" aria-label="{{ t.aria_direction }}">
+                <span class="dir-item"><span class="dir-arrow dir-up" aria-hidden="true"></span> {{ t.rising }}</span>
                 <span class="dir-sep" aria-hidden="true">→</span>
-                <span class="dir-item dir-hm">HM</span>
+                <span class="dir-item dir-hm">{{ t.hm }}</span>
                 <span class="dir-sep" aria-hidden="true">→</span>
-                <span class="dir-item"><span class="dir-arrow dir-down" aria-hidden="true"></span> marée descendante</span>
+                <span class="dir-item"><span class="dir-arrow dir-down" aria-hidden="true"></span> {{ t.falling }}</span>
             </div>
         </header>
 
         {% if not days %}
         <section class="day-card empty">
-            <p>Aucun créneau de navigation pour la période.</p>
+            <p>{{ t.empty }}</p>
         </section>
         {% endif %}
 
@@ -48,30 +48,30 @@
 
             {% for slot in day.slots %}
             <article class="slot">
-                <div class="timeline" aria-label="Timeline des seuils autour de la pleine mer {{ slot.high }}">
+                <div class="timeline" aria-label="{{ t.aria_timeline.format(high=slot.high) }}">
                     <div class="timeline-track">
-                        {% for t in slot.thresholds %}
-                            {% if t.reached %}
-                            <div class="bar-wrap {{ t.level_class }}" style="left: {{ '%.2f'|format(t.left_pct) }}%; width: {{ '%.2f'|format(t.width_pct) }}%;" title="{{ t.label }}">
-                                <span class="t-time t-start">{{ t.start }}</span>
-                                <div class="bar {{ t.level_class }}{% if t.rising %} rising{% endif %}{% if t.falling %} falling{% endif %}{% if t.hm_pct_in_bar is none %} flat{% endif %}"{% if t.hm_pct_in_bar is not none %} style="--hm-stop: {{ '%.2f'|format(t.hm_pct_in_bar) }}%;"{% endif %}>
-                                    <span class="bar-label">{{ t.m }}m {{ t.quality }}</span>
+                        {% for bar in slot.thresholds %}
+                            {% if bar.reached %}
+                            <div class="bar-wrap {{ bar.level_class }}" style="left: {{ '%.2f'|format(bar.left_pct) }}%; width: {{ '%.2f'|format(bar.width_pct) }}%;" title="{{ bar.label }}">
+                                <span class="t-time t-start">{{ bar.start }}</span>
+                                <div class="bar {{ bar.level_class }}{% if bar.rising %} rising{% endif %}{% if bar.falling %} falling{% endif %}{% if bar.hm_pct_in_bar is none %} flat{% endif %}"{% if bar.hm_pct_in_bar is not none %} style="--hm-stop: {{ '%.2f'|format(bar.hm_pct_in_bar) }}%;"{% endif %}>
+                                    <span class="bar-label">{{ bar.m }}m {{ bar.quality_label }}</span>
                                 </div>
-                                <span class="t-time t-end">{{ t.end }}</span>
+                                <span class="t-time t-end">{{ bar.end }}</span>
                             </div>
                             {% endif %}
                         {% endfor %}
 
                         <div class="hm-marker" style="left: {{ '%.2f'|format(slot.high_pct) }}%;">
-                            <span class="hm-label hm-label-track hm-label-{{ slot.hm_side }}">HM {{ slot.high }}</span>
+                            <span class="hm-label hm-label-track hm-label-{{ slot.hm_side }}">{{ t.hm }} {{ slot.high }}</span>
                             <span class="hm-line"></span>
                         </div>
                     </div>
                 </div>
 
                 <div class="missed-row">
-                    {% for t in slot.thresholds if not t.reached %}
-                        <span class="missed"><span class="dot dot-none"></span>{{ t.m }} m non atteint</span>
+                    {% for bar in slot.thresholds if not bar.reached %}
+                        <span class="missed"><span class="dot dot-none"></span>{{ bar.m }} m {{ t.not_reached }}</span>
                     {% endfor %}
                 </div>
             </article>
@@ -80,7 +80,7 @@
         {% endfor %}
 
         <footer class="footer">
-            <p>Horaires indicatifs. Vérifier les conditions réelles avant navigation.</p>
+            <p>{{ t.footer }}</p>
         </footer>
     </main>
 </body>

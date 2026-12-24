@@ -7,6 +7,8 @@ officielles du [SHOM](https://maree.shom.fr).
 
 Chaque créneau est ancré sur une **pleine mer** et correspond à une plage où :
 - la hauteur d'eau est **≥ aux seuils** configurés (par défaut 2,0 / 2,5 / 3,0 m) ;
+- la fenêtre du seuil le plus bas dure au moins `min_navigable_minutes` (défaut : 60 min),
+  sinon la pleine mer est masquée ;
 - le créneau est de **jour** (intersection avec le lever/coucher du soleil, optionnel).
 
 L'heure de pleine mer est l'horaire réel (officiel SHOM, sinon estimé sur la courbe) :
@@ -88,6 +90,19 @@ start_date = ""             # vide = aujourd'hui, sinon "YYYY-MM-DD"
 # seuils (m), du plus large au plus resserré
 thresholds_meters = [2.0, 2.5, 3.0]
 daylight_only = true        # ne garder que les créneaux de jour
+min_navigable_minutes = 60  # durée min du seuil le plus bas, sinon créneau masqué
+
+[display]
+language = "fr"             # langue intégrée : "fr" ou "en"
+locale = "fr_FR.UTF-8"      # libellé du jour (repli i18n si locale absente)
+indent = 2
+
+# Surcharges optionnelles (prioritaires sur le catalogue de display.language)
+[display.messages]
+# navigable = "navigable"
+# confort = "confort"
+# optimal = "optimal"
+# not_reached = "non atteint"
 
 [location]
 name = "Kourou"
@@ -111,6 +126,39 @@ copy_css = true
 
 Le champ `shom.harbor` est l'identifiant SHOM du port (le même que dans l'URL de
 `maree.shom.fr`, ex. `ILES_DU_SALUT`, `CAYENNE_DEGRAD_DES_CANNES`, ...).
+
+### Durée minimale du créneau
+
+`tide.min_navigable_minutes` (défaut `60`, entier > 0) fixe la durée minimale de la fenêtre
+du **seuil le plus bas** (le plus large, « navigable »). Si cette fenêtre est plus courte ou
+n'est pas atteinte, **toute la pleine mer est masquée** (tous les seuils), dans toutes les
+sorties. La durée est mesurée sur la fenêtre finale (après filtre jour si `daylight_only`).
+
+### Libellés et internationalisation
+
+Deux langues sont intégrées dans `i18n.py` : `fr` et `en`. `display.language` traduit
+l'interface HTML (titres, légendes, repère HM, « non atteint », libellés `navigable` /
+`confort` / `optimal`) et les commentaires d'en-tête JSONC. Le libellé du jour suit
+`display.locale` avec un repli déterministe dans la langue choisie si la locale système
+n'est pas installée.
+
+Pour personnaliser un ou plusieurs textes sans modifier le code, ajoutez-les dans
+`[display.messages]` (prioritaires sur le catalogue) :
+
+```toml
+[display]
+language = "fr"
+
+[display.messages]
+navigable = "navigable"
+confort = "confort"
+optimal = "optimal"
+not_reached = "non atteint"
+```
+
+Les clés disponibles sont celles du catalogue `fr` dans `i18n.py` (dont `title`, `legend`,
+`rising`, `falling`, `hm`, `footer`, `navigable`, `confort`, `optimal`, `not_reached`,
+`jsonc_*`).
 
 ### Formats de sortie
 

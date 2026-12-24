@@ -266,5 +266,90 @@ class TestTimelineDirection(unittest.TestCase):
             self.assertIn("bar level-1 falling", html)
 
 
+class TestI18nRender(unittest.TestCase):
+    def test_html_english_catalog(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "index.html"
+            render_html(
+                WINDOWS,
+                out,
+                template="templates/table.html",
+                copy_css=False,
+                meta={
+                    "harbor": "ILES_DU_SALUT",
+                    "thresholds_m": [2.0, 2.5, 3.0],
+                    "timezone": "America/Cayenne",
+                    "language": "en",
+                },
+            )
+            html = out.read_text(encoding="utf-8")
+            self.assertIn('<html lang="en">', html)
+            self.assertIn("Navigation windows", html)
+            self.assertIn("Timezone", html)
+            self.assertIn("comfortable", html)
+            self.assertIn("not reached", html)
+            self.assertIn("rising tide", html)
+            self.assertIn("HW 11:08", html)
+            self.assertNotIn("Créneaux de navigation", html)
+
+    def test_html_message_overrides_take_precedence(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "index.html"
+            render_html(
+                WINDOWS,
+                out,
+                template="templates/table.html",
+                copy_css=False,
+                meta={
+                    "thresholds_m": [2.0, 2.5, 3.0],
+                    "language": "fr",
+                    "message_overrides": {
+                        "navigable": "NAVIGABLE",
+                        "confort": "CONFORT",
+                        "optimal": "OPTIMAL",
+                        "not_reached": "pas atteint",
+                        "title": "Mon titre",
+                    },
+                },
+            )
+            html = out.read_text(encoding="utf-8")
+            self.assertIn("Mon titre", html)
+            self.assertIn("NAVIGABLE", html)
+            self.assertIn("CONFORT", html)
+            self.assertIn("OPTIMAL", html)
+            self.assertIn("pas atteint", html)
+            self.assertIn("2.0m NAVIGABLE 09:10–13:05", html)
+            self.assertIn("3.0 m pas atteint", html)
+
+    def test_build_timeline_window_uses_custom_not_reached(self):
+        view = _build_timeline_window(WINDOWS[0], {"not_reached": "n'a pas atteint", "optimal": "TOP"})
+        labels = {t["m"]: t["label"] for t in view["thresholds"]}
+        self.assertEqual(labels[3.0], "3.0m n'a pas atteint")
+        self.assertEqual(view["thresholds"][2]["quality_label"], "TOP")
+
+    def test_jsonc_comments_translated(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "out.jsonc"
+            render_jsonc(
+                WINDOWS,
+                out,
+                meta={
+                    "generated_at": "2026-12-20T10:00:00-03:00",
+                    "harbor": "ILES_DU_SALUT",
+                    "thresholds_m": [2.0, 2.5, 3.0],
+                    "timezone": "America/Cayenne",
+                    "language": "en",
+                    "message_overrides": {"jsonc_port": "Site"},
+                },
+            )
+            text = out.read_text(encoding="utf-8")
+            self.assertIn("// Tides generated on 2026-12-20T10:00:00-03:00", text)
+            self.assertIn("Site: ILES_DU_SALUT", text)
+            self.assertIn("thresholds: 2.0, 2.5, 3.0 m", text)
+            self.assertIn("timezone: America/Cayenne", text)
+            payload = "\n".join(line for line in text.splitlines() if not line.startswith("//"))
+            self.assertEqual(len(json.loads(payload)), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,6 +8,9 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
+from i18n import day_label as _i18n_day_label
+from i18n import normalize_language
+
 
 @dataclass(frozen=True)
 class Crossing:
@@ -234,19 +237,22 @@ def sunrise_sunset(
     return (rise_local, set_local)
 
 
-def _format_day_label(day: date, locale_name: str | None) -> str:
-    """Libellé type 'Lundi 21 décembre'."""
+def _format_day_label(
+    day: date, locale_name: str | None, language: str | None = None
+) -> str:
+    """Libellé type 'Lundi 21 Décembre', avec repli i18n si la locale OS est absente."""
     import locale as locale_mod
 
+    lang = normalize_language(language or locale_name)
     loc = locale_name or ""
+    if not loc:
+        return _i18n_day_label(day, lang)
     previous = locale_mod.setlocale(locale_mod.LC_TIME)
     try:
-        if loc:
-            try:
-                locale_mod.setlocale(locale_mod.LC_TIME, loc)
-            except locale_mod.Error:
-                # fallback: laisser la locale courante
-                pass
+        try:
+            locale_mod.setlocale(locale_mod.LC_TIME, loc)
+        except locale_mod.Error:
+            return _i18n_day_label(day, lang)
         label = day.strftime("%A %d %B")
     finally:
         try:
@@ -390,6 +396,8 @@ def compute_windows(
     longitude: float,
     daylight_only: bool,
     locale_name: str | None = None,
+    language: str | None = None,
+    min_navigable_minutes: int | None = None,
 ) -> list[dict]:
     """Calcule les créneaux exploitables pour un ou plusieurs seuils.
 
@@ -402,6 +410,8 @@ def compute_windows(
     - Le seuil le plus bas définit la fenêtre de référence (et le filtre jour).
     - Pour chaque seuil, on calcule la fenêtre >= seuil contenant la pleine mer.
       Si le seuil n'est pas atteint autour de cette pleine mer: reached=False et horaires None.
+    - Si `min_navigable_minutes` est fourni, les créneaux dont la fenêtre du seuil le plus
+      bas dure moins de cette durée (ou n'est pas atteinte) sont masqués.
     """
     if thresholds is None:
         if threshold is None:
@@ -480,13 +490,25 @@ def compute_windows(
                     }
                 )
 
+            # durée minimale de la fenêtre « navigable » (seuil le plus bas, rang 0)
+            if min_navigable_minutes is not None:
+                nav = thresholds_out[0]
+                if not (nav["reached"] and nav["start_iso"] and nav["end_iso"]):
+                    continue
+                minutes = (
+                    datetime.fromisoformat(nav["end_iso"])
+                    - datetime.fromisoformat(nav["start_iso"])
+                ).total_seconds() / 60
+                if minutes < min_navigable_minutes:
+                    continue
+
             # date/label ancrés sur la pleine mer (sinon début du créneau)
             anchor = high or start
             day = anchor.astimezone(tz).date()
             results.append(
                 {
                     "date": day.isoformat(),
-                    "label": _format_day_label(day, locale_name),
+                    "label": _format_day_label(day, locale_name, language),
                     "high": high.strftime("%H:%M") if high else None,
                     "high_iso": high.isoformat() if high else None,
                     "thresholds": thresholds_out,

@@ -472,5 +472,83 @@ class TestComputeWindows(unittest.TestCase):
         self.assertTrue(morning[0]["thresholds"][0]["start"] >= "06:36")
 
 
+class TestMinNavigableDuration(unittest.TestCase):
+    @staticmethod
+    def _compute(points_rows, *, min_navigable_minutes=None):
+        day = "2026-12-20"
+        day_points = {day: [(hm, v) for hm, v in points_rows]}
+        hlt = {day: [{"type": "tide.high", "time": "09:40", "height_m": 3.0, "coef": 60}]}
+        return compute_windows(
+            day_points=day_points,
+            high_tides_by_day=hlt,
+            thresholds=[2.0, 2.5],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+            min_navigable_minutes=min_navigable_minutes,
+        )
+
+    # fenêtre >= 2.0 m de 09:10 à 10:10 (60 min exactement)
+    HOUR_POINTS = [
+        ("09:00:00", 1.0), ("09:10:00", 2.0), ("09:40:00", 3.0),
+        ("10:10:00", 2.0), ("10:20:00", 1.0),
+    ]
+
+    def test_shorter_window_is_filtered(self):
+        res = self._compute(self.HOUR_POINTS, min_navigable_minutes=60)
+        self.assertEqual(len(res), 1)
+        self.assertEqual(res[0]["thresholds"][0]["start"], "09:10")
+        self.assertEqual(res[0]["thresholds"][0]["end"], "10:10")
+
+        res = self._compute(self.HOUR_POINTS, min_navigable_minutes=61)
+        self.assertEqual(res, [])
+
+    def test_no_filter_by_default(self):
+        res = self._compute(self.HOUR_POINTS)
+        self.assertEqual(len(res), 1)
+
+    def test_short_window_removes_whole_slot(self):
+        # fenêtre >= 2.0 m de 09:10 à 09:50 (40 min), 2.5 m de 09:20 à 09:40
+        short = [
+            ("09:00:00", 1.0), ("09:10:00", 2.0), ("09:20:00", 2.5),
+            ("09:30:00", 3.0), ("09:40:00", 2.5), ("09:50:00", 2.0),
+            ("10:00:00", 1.0),
+        ]
+        hlt = {"2026-12-20": [{"type": "tide.high", "time": "09:30", "height_m": 3.0, "coef": 60}]}
+        base = dict(
+            day_points={"2026-12-20": short},
+            high_tides_by_day=hlt,
+            thresholds=[2.0, 2.5],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+        )
+        self.assertEqual(len(compute_windows(**base)), 1)
+        self.assertEqual(compute_windows(**base, min_navigable_minutes=60), [])
+        # même avec une durée plus faible, on garde tout le slot (tous les seuils)
+        kept = compute_windows(**base, min_navigable_minutes=40)
+        self.assertEqual(len(kept), 1)
+        self.assertEqual(len(kept[0]["thresholds"]), 2)
+
+    def test_not_reached_low_threshold_is_filtered(self):
+        low = [
+            ("09:00:00", 1.0), ("09:30:00", 1.9), ("10:00:00", 1.0),
+        ]
+        hlt = {"2026-12-20": [{"type": "tide.high", "time": "09:30", "height_m": 1.9, "coef": 30}]}
+        res = compute_windows(
+            day_points={"2026-12-20": low},
+            high_tides_by_day=hlt,
+            thresholds=[2.0, 2.5],
+            tz_name="America/Cayenne",
+            latitude=5.22,
+            longitude=-52.78,
+            daylight_only=False,
+            min_navigable_minutes=60,
+        )
+        self.assertEqual(res, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -18,6 +18,7 @@ try:
 except Exception:  # pragma: no cover
     tomllib = None  # type: ignore
 
+from i18n import normalize_language
 from render import render_all
 from shom import ShomClient, ShomError
 from tides import compute_windows
@@ -102,6 +103,25 @@ def build_settings(cfg: dict, args: argparse.Namespace) -> dict:
         raise ValueError("shom.harbor est vide")
 
     thresholds = _parse_thresholds(args.threshold, tide)
+    try:
+        min_navigable_minutes = int(tide.get("min_navigable_minutes", 60))
+    except (TypeError, ValueError) as exc:
+        raise ValueError("tide.min_navigable_minutes doit être un entier") from exc
+    if min_navigable_minutes <= 0:
+        raise ValueError("tide.min_navigable_minutes doit être > 0")
+
+    language = normalize_language(
+        str(display.get("language") or "") or str(display.get("locale") or "")
+    )
+    msg_overrides_raw = display.get("messages") or {}
+    if not isinstance(msg_overrides_raw, dict):
+        raise ValueError("[display.messages] doit être une table (clé = texte)")
+    msg_overrides: dict[str, str] = {}
+    for key, value in msg_overrides_raw.items():
+        if not isinstance(key, str) or not isinstance(value, str):
+            raise ValueError("[display.messages] doit associer des clés textuelles à des textes")
+        msg_overrides[key] = value
+
     tz_name = str(loc.get("timezone", "America/Cayenne"))
     # validation fuseau
     ZoneInfo(tz_name)
@@ -119,6 +139,9 @@ def build_settings(cfg: dict, args: argparse.Namespace) -> dict:
         "start_date": start,
         "thresholds_m": thresholds,
         "daylight_only": bool(tide.get("daylight_only", True)),
+        "min_navigable_minutes": min_navigable_minutes,
+        "language": language,
+        "message_overrides": msg_overrides,
         "latitude": float(loc.get("latitude", 5.22)),
         "longitude": float(loc.get("longitude", -52.78)),
         "timezone": tz_name,
@@ -167,6 +190,8 @@ def run(settings: dict) -> list[Path]:
         longitude=settings["longitude"],
         daylight_only=settings["daylight_only"],
         locale_name=settings["locale"] or None,
+        language=settings["language"],
+        min_navigable_minutes=settings["min_navigable_minutes"],
     )
 
     if settings["debug"]:
@@ -186,6 +211,8 @@ def run(settings: dict) -> list[Path]:
         "thresholds_m": settings["thresholds_m"],
         "timezone": settings["timezone"],
         "indent": settings["indent"],
+        "language": settings["language"],
+        "message_overrides": settings["message_overrides"],
     }
     written = render_all(windows, settings["outputs"], meta=meta)
     return written

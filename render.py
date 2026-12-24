@@ -6,6 +6,13 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from i18n import build_messages, normalize_language
+
+
+def _messages(meta: dict[str, Any] | None) -> dict[str, str]:
+    meta = meta or {}
+    return build_messages(meta.get("language"), meta.get("message_overrides"))
+
 
 def _ensure_parent(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -45,7 +52,8 @@ def _level_class(rank: int, total: int) -> str:
     return "level-2"
 
 
-def _build_timeline_window(w: dict) -> dict:
+def _build_timeline_window(w: dict, messages: dict[str, str] | None = None) -> dict:
+    messages = messages or build_messages()
     thresholds = list(w.get("thresholds", []))
     reached = [
         t for t in thresholds if t.get("reached") and t.get("start_iso") and t.get("end_iso")
@@ -83,10 +91,11 @@ def _build_timeline_window(w: dict) -> dict:
         start_s = _fmt_hm(start) if t.get("reached") else None
         end_s = _fmt_hm(end) if t.get("reached") else None
         quality = _quality(idx, total)
+        quality_label = messages.get(quality, quality)
         if t.get("reached"):
-            label = f"{t.get('m')}m {quality} {start_s}–{end_s}"
+            label = f"{t.get('m')}m {quality_label} {start_s}–{end_s}"
         else:
-            label = f"{t.get('m')}m non atteint"
+            label = f"{t.get('m')}m {messages.get('not_reached', 'non atteint')}"
         # Position de la HM dans cette barre (bornée): 0 % = HM avant la barre
         # (toute la barre est descendante), 100 % = HM après (toute montante).
         hm_pct_in_bar: float | None = None
@@ -105,6 +114,7 @@ def _build_timeline_window(w: dict) -> dict:
             "end": end_s,
             "label": label,
             "quality": quality,
+            "quality_label": quality_label,
             "level_class": _level_class(idx, total),
             "left_pct": pct(start),
             "width_pct": max(0.0, pct(end) - pct(start)),
@@ -132,7 +142,9 @@ def _build_timeline_window(w: dict) -> dict:
     }
 
 
-def _group_by_label(windows: list[dict]) -> list[dict]:
+def _group_by_label(
+    windows: list[dict], messages: dict[str, str] | None = None
+) -> list[dict]:
     days: list[dict] = []
     index: dict[str, dict] = {}
     for w in windows:
@@ -142,7 +154,7 @@ def _group_by_label(windows: list[dict]) -> list[dict]:
             day = {"label": label, "date": w.get("date"), "slots": []}
             index[label] = day
             days.append(day)
-        day["slots"].append(_build_timeline_window(w))
+        day["slots"].append(_build_timeline_window(w, messages))
     return days
 
 
@@ -182,28 +194,25 @@ def render_jsonc(windows: list[dict], path: str | Path, *, indent: int = 2,
     _ensure_parent(path)
     lines: list[str] = []
     meta = meta or {}
+    t = _messages(meta)
     now = meta.get("generated_at")
     if now:
-        lines.append(f"// Marées générées le {now}")
+        lines.append(f"// {t['jsonc_generated']} {now}")
     harbor = meta.get("harbor")
     thresholds = meta.get("thresholds_m")
     tz = meta.get("timezone")
     bits = []
     if harbor:
-        bits.append(f"Port: {harbor}")
+        bits.append(f"{t['jsonc_port']}: {harbor}")
     if thresholds:
         vals = ", ".join(str(v) for v in thresholds)
-        bits.append(f"seuils: {vals} m")
+        bits.append(f"{t['jsonc_thresholds']}: {vals} m")
     if tz:
-        bits.append(f"fuseau: {tz}")
+        bits.append(f"{t['jsonc_timezone']}: {tz}")
     if bits:
         lines.append("// " + " — ".join(bits))
-    lines.append(
-        "// Format: créneaux par pleine mer, avec fenêtres par seuil (ISO 8601, heure locale)"
-    )
-    lines.append(
-        "// reached=false signifie que le seuil n'est pas atteint autour de cette pleine mer"
-    )
+    lines.append(f"// {t['jsonc_format']}")
+    lines.append(f"// {t['jsonc_not_reached']}")
     payload = [
         {
             "date": w["date"],
@@ -237,20 +246,28 @@ def render_html(
     path = Path(path)
     template = Path(template)
     _ensure_parent(path)
-    days = _group_by_label(windows)
     meta = meta or {}
+    t = _messages(meta)
+    days = _group_by_label(windows, t)
     thresholds = meta.get("thresholds_m") or []
     legend = []
     total = len(thresholds)
     for idx, m in enumerate(sorted(thresholds)):
+        quality = _quality(idx, total)
         legend.append(
-            {"m": m, "quality": _quality(idx, total), "level_class": _level_class(idx, total)}
+            {
+                "m": m,
+                "quality_label": t.get(quality, quality),
+                "level_class": _level_class(idx, total),
+            }
         )
     tpl = Template(template.read_text(encoding="utf-8"))
     html = tpl.render(
         days=days,
         meta=meta,
         legend=legend,
+        t=t,
+        lang=normalize_language(meta.get("language")),
     )
     path.write_text(html, encoding="utf-8")
 

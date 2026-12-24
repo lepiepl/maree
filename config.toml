@@ -20,6 +20,9 @@ start_date = ""
 thresholds_meters = [2.0, 2.5, 3.0]
 # Ne conserver que les créneaux de jour (intersection avec lever/coucher du soleil).
 daylight_only = true
+# Durée minimale (minutes) de la fenêtre du seuil le plus bas (« navigable »).
+# Si elle est plus courte (ou non atteinte), toute la pleine mer est masquée.
+min_navigable_minutes = 60
 
 [location]
 # Position utilisée pour le calcul du lever/coucher du soleil.
@@ -42,10 +45,22 @@ template = "templates/table.html" # utilisé seulement pour le format html
 copy_css = true                    # copie output/style.css à côté du HTML
 
 [display]
-# Locale pour le libellé du jour (ex: "Lundi 21 Décembre"). Laisser vide pour auto.
+# Langue de l'interface et des libellés ("fr" ou "en" intégrés).
+# Sert aussi de repli si la locale système ci-dessous n'est pas installée.
+language = "fr"
+# Locale pour le libellé du jour (ex: "Lundi 21 Décembre"). Laisser vide pour le repli i18n.
 locale = "fr_FR.UTF-8"
 # Indentation JSON/JSONC.
 indent = 2
+
+# Surcharges optionnelles des messages (prioritaires sur le catalogue de [display.language]).
+# Clés disponibles : title, eyebrow, timezone, legend, rising, falling, hm,
+# not_reached, empty, footer, navigable, confort, optimal, ...
+[display.messages]
+# navigable = "navigable"
+# confort = "confort"
+# optimal = "optimal"
+# not_reached = "non atteint"
 
 [debug]
 # Affiche des détails (requêtes, points, franchissements).
